@@ -22,17 +22,41 @@ jobs:
         with:
           path: retronox
           persist-credentials: false
+      - name: Ler revisão do core
+        id: core
+        shell: bash
+        working-directory: retronox
+        run: |
+          sha=$(tr -d '\r\n' < .github/core-revision)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
           repository: marcelosanto/capixaba-emu
-          ref: ${{ github.ref }}
+          ref: ${{ steps.core.outputs.sha }}
           path: capixaba-emu
           persist-credentials: false
-      - name: Conferir versão e tag
-        run: |
-          sh scripts/verificar-versao.sh "$GITHUB_REF_NAME"
-          mkdir -p dist
+      - name: Conferir versão
+        working-directory: retronox
+        run: sh scripts/verificar-versao.sh "$GITHUB_REF_NAME"
+      - run: mkdir -p dist
       - uses: dtolnay/rust-toolchain@stable
+      - name: Conferir segredos do RetroNox
+        if: matrix.plataforma == 'android'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD != '' }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS != '' }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD != '' }}
+        run: |
+          erro=0
+          for nome in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [[ "${!nome}" != true ]]; then
+              echo "::error::Configure $nome em $GITHUB_REPOSITORY/settings/secrets/actions"
+              erro=1
+            fi
+          done
+          exit "$erro"
       - name: Preparar banco de cheats
         run: sh ../capixaba-emu/scripts/gerar-banco-cheats.sh
       - name: AppImage Linux
@@ -89,6 +113,7 @@ jobs:
           path: retronox/dist/*
           if-no-files-found: error
   publicar:
+    if: ${{ !cancelled() }}
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -99,12 +124,25 @@ jobs:
           pattern: pacote-*
           merge-multiple: true
           path: dist
-      - name: Publicar os quatro arquivos no GitHub
+      - name: Publicar pacotes concluídos no GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          for ext in apk aab AppImage zip; do
-            test -s dist/*."$ext"
+          shopt -s nullglob
+          pacotes=(dist/*.aab dist/*.apk dist/*.AppImage dist/*.zip)
+          (( ${#pacotes[@]} )) || { echo "::error::Nenhum pacote disponível"; exit 1; }
+          tag="$GITHUB_REF_NAME"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' > existentes; then
+            for pacote in "${pacotes[@]}"; do
+              if ! grep -Fxq "${pacote##*/}" existentes; then
+                gh release upload "$tag" "$pacote" --repo "$GITHUB_REPOSITORY"
+              fi
+            done
+          else
+            gh release create "$tag" "${pacotes[@]}" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+          fi
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | select(.size > 0) | .name' > publicados
+          for ext in apk aab; do
+            grep -Fxq "retronox-$tag.$ext" publicados || { echo "::error::Falta o $ext assinado na release"; exit 1; }
           done
-          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes

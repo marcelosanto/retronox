@@ -4,19 +4,33 @@ A versão vem de `../capixaba-emu/scripts/nova-versao.py`. Mantenha os dois
 repositórios lado a lado. Confira as alterações nos dois manifestos, nos
 arquivos Cargo.lock e em android/app/build.gradle antes de publicar.
 
-A CI usa o core da main quando a versão e a crate capixaba-frontend
-correspondem ao app. Se necessário, tenta dev. O comando
-`sh scripts/verificar-versao.sh` valida a cópia local.
+A CI e a release usam o commit indicado em `.github/core-revision`.
+Ao acompanhar uma versão do core já enviada ao GitHub, atualize esse arquivo
+com `git -C ../capixaba-emu rev-parse HEAD > .github/core-revision`,
+sincronize Cargo.toml, Cargo.lock e a versão Android e rode
+`sh scripts/verificar-versao.sh`.
 
-## Release
+## Assinatura Android
 
-1. Configure no repositório **retronox** os segredos ANDROID_KEYSTORE_BASE64,
-   ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS e ANDROID_KEY_PASSWORD.
-   Use a chave de upload já cadastrada para o aplicativo.
-2. Confira a tag com `sh scripts/verificar-versao.sh v0.20.5`, substituindo
-   a versão pela atual. Use a versão exibida sem hífen antes da letra.
-3. Publique primeiro a tag no core. Depois publique a mesma tag no app.
-   A tag do core também aciona a distribuição do R36S.
-4. A release do app exige APK e AAB assinados, AppImage e ZIP Windows.
-   Se um job falhar, confira seu log e reexecute os jobs com falha.
-   O envio à Play Console continua separado.
+Com GitHub CLI autenticado e JDK instalado, execute localmente
+`bash scripts/configurar-assinatura.sh /caminho/upload.jks`.
+Confira a impressão digital do certificado de upload na Play Console.
+Após confirmação, o script grava ANDROID_KEYSTORE_BASE64,
+ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS e ANDROID_KEY_PASSWORD
+nos segredos do Actions de marcelosanto/retronox. Se alguma gravação
+falhar, confira os nomes e execute novamente antes de enviar a tag.
+
+## Publicação no GitHub Releases
+
+Depois de enviar o commit do app, use a tag correspondente.
+
+```sh
+sh scripts/verificar-versao.sh v0.20.6 &&
+git tag v0.20.6 &&
+git push origin v0.20.6
+```
+
+A tag do core é independente e publica o pacote R36S. No RetroNox,
+cada plataforma envia seus pacotes concluídos. Se uma falhar, reexecute
+os jobs com falha no Actions. A publicação acrescenta os arquivos ausentes
+sem substituir os que já estão na release. Use o arquivo .aab na Play Console.

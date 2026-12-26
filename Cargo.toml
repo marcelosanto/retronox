@@ -1,6 +1,6 @@
 [package]
 name = "retronox"
-version = "0.20.5"
+version = "0.20.6"
 edition = "2021"
 description = "RetroNox: emulador GB/GBC/GBA para Android e desktop (eframe/egui) sobre o core capixaba-emu"
 
