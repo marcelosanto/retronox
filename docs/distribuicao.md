@@ -34,3 +34,10 @@ A tag do core é independente e publica o pacote R36S. No RetroNox,
 cada plataforma envia seus pacotes concluídos. Se uma falhar, reexecute
 os jobs com falha no Actions. A publicação acrescenta os arquivos ausentes
 sem substituir os que já estão na release. Use o arquivo .aab na Play Console.
+
+## Completar o Android de uma release existente
+
+Em Actions → Release RetroNox → Run workflow, selecione a branch main
+com o workflow corrigido e informe a tag original, por exemplo `v0.20.6`.
+O job manual compila somente Android com o código da tag e a revisão do
+core registrada nela. O job de publicação acrescenta os pacotes ausentes.

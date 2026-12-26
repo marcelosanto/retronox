@@ -3,6 +3,16 @@ on:
   push:
     tags: ['v*']
 
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag existente para completar o Android (ex. v0.20.6)'
+        required: true
+        type: string
+
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+
 permissions:
   contents: read
 
@@ -11,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        plataforma: [linux, windows, android]
+        plataforma: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["android"]' || '["linux","windows","android"]') }}
     runs-on: ${{ matrix.plataforma == 'windows' && 'windows-latest' || 'ubuntu-24.04' }}
     defaults:
       run:
@@ -21,6 +31,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: retronox
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.sha }}
           persist-credentials: false
       - name: Ler revisão do core
         id: core
@@ -38,7 +49,7 @@ jobs:
           persist-credentials: false
       - name: Conferir versão
         working-directory: retronox
-        run: sh scripts/verificar-versao.sh "$GITHUB_REF_NAME"
+        run: sh scripts/verificar-versao.sh "$RELEASE_TAG"
       - run: mkdir -p dist
       - uses: dtolnay/rust-toolchain@stable
       - name: Conferir segredos do RetroNox
@@ -66,14 +77,14 @@ jobs:
           sudo apt-get install -y libasound2-dev libudev-dev libx11-dev libxi-dev libxrandr-dev libxcursor-dev libxkbcommon-dev
           cargo test --locked --all-targets
           sh scripts/build-desktop.sh
-          sh scripts/build-appimage.sh "${GITHUB_REF_NAME#v}" target/release/retronox dist
-          test "$(dist/*.AppImage --appimage-extract-and-run --version)" = "capixaba-emu ${GITHUB_REF_NAME#v}"
+          sh scripts/build-appimage.sh "${RELEASE_TAG#v}" target/release/retronox dist
+          test "$(dist/*.AppImage --appimage-extract-and-run --version)" = "capixaba-emu ${RELEASE_TAG#v}"
       - name: ZIP Windows nativo
         if: matrix.plataforma == 'windows'
         run: |
           export PATH="/c/Program Files/LLVM/bin:$PATH"
           sh scripts/build-desktop.sh
-          pasta="retronox-$GITHUB_REF_NAME-windows-x86_64"
+          pasta="retronox-$RELEASE_TAG-windows-x86_64"
           mkdir -p "$pasta/roms"
           cp target/release/retronox.exe README.md LICENSE "$pasta/"
           cp -r ../capixaba-emu/cheats "$pasta/"
@@ -90,11 +101,31 @@ jobs:
           gradle-version: '9.3.1'
       - name: Compilar AAB e APK arm64
         if: matrix.plataforma == 'android'
-        env:
-          CAPIXABA_NDK_VERSION: '30.0.15729638'
         run: |
+          set -euo pipefail
+          # Use um NDK completo do runner. A partir do r28, o linker
+          # alinha bibliotecas nativas para páginas de 16 KB por padrão.
+          unset CAPIXABA_NDK_VERSION
+          for ndk in "$ANDROID_HOME"/ndk/*; do
+            versao=${ndk##*/}
+            [[ "$versao" =~ ^([0-9]+)\.[0-9]+\.[0-9]+$ ]] || continue
+            (( BASH_REMATCH[1] >= 28 )) || continue
+            bin="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+            for tool in aarch64-linux-android26-clang aarch64-linux-android26-clang++ llvm-ar llvm-ranlib; do
+              [[ -x "$bin/$tool" ]] || continue 2
+            done
+            CAPIXABA_NDK_VERSION=$(printf '%s\n' "${CAPIXABA_NDK_VERSION:-}" "$versao" | sort -V | tail -1)
+          done
+          if [[ -z "${CAPIXABA_NDK_VERSION:-}" ]]; then
+            echo "::error::Runner sem NDK Linux completo r28 ou superior em $ANDROID_HOME/ndk"
+            exit 1
+          fi
+          export CAPIXABA_NDK_VERSION
+          echo "NDK selecionado: $CAPIXABA_NDK_VERSION"
           rustup target add aarch64-linux-android
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;$CAPIXABA_NDK_VERSION"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
+          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
+          test -x "$ANDROID_HOME/build-tools/36.0.0/apksigner"
           sh build-apk.sh --bundle
           sh build-apk.sh --aligned
           unzip -Z1 target/apk-manual/aligned.apk > target/apk-files.txt
@@ -106,14 +137,14 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: sh scripts/assinar-android.sh target/retronox-release.aab target/apk-manual/aligned.apk "dist/retronox-$GITHUB_REF_NAME"
+        run: sh scripts/assinar-android.sh target/retronox-release.aab target/apk-manual/aligned.apk "dist/retronox-$RELEASE_TAG"
       - uses: actions/upload-artifact@v4
         with:
           name: pacote-${{ matrix.plataforma }}
           path: retronox/dist/*
           if-no-files-found: error
   publicar:
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && (github.event_name == 'push' || needs.build.result == 'success') }}
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -132,7 +163,7 @@ jobs:
           shopt -s nullglob
           pacotes=(dist/*.aab dist/*.apk dist/*.AppImage dist/*.zip)
           (( ${#pacotes[@]} )) || { echo "::error::Nenhum pacote disponível"; exit 1; }
-          tag="$GITHUB_REF_NAME"
+          tag="$RELEASE_TAG"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' > existentes; then
             for pacote in "${pacotes[@]}"; do
               if ! grep -Fxq "${pacote##*/}" existentes; then
