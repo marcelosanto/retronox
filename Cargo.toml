@@ -1,0 +1,35 @@
+[package]
+name = "retronox"
+version = "0.20.4-c"
+edition = "2021"
+description = "RetroNox: emulador GB/GBC/GBA para Android e desktop (eframe/egui) sobre o core capixaba-emu"
+
+[lib]
+# Nome da .so Android mantido de proposito (update continuity:
+# o AndroidManifest aponta libcapixaba_eframe_teste.so).
+name = "capixaba_eframe_teste"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+capixaba-emu = { path = "../capixaba-emu", default-features = false }
+capixaba-frontend = { path = "../capixaba-emu/crates/capixaba-frontend" }
+eframe = { version = "0.32", default-features = false, features = ["glow", "default_fonts"] }
+jpeg-decoder = "0.3.2"
+png = "0.18.1"
+ureq = { version = "3.6.0", features = ["rustls", "socks-proxy"] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+eframe = { version = "0.32", default-features = false, features = ["x11"] }
+# Desktop (Linux/Windows): áudio e controle físico. Fora do
+# Android, que usa AAudio + touch (sem essas deps no APK).
+cpal = "0.18"
+gilrs = "0.11"
+rfd = "0.17.2"
+
+[target.'cfg(target_os = "android")'.dependencies]
+eframe = { version = "0.32", default-features = false, features = ["android-native-activity"] }
+jni = "0.22"
+winit = { version = "0.30", default-features = false, features = ["android-native-activity"] }
+
+[profile.release]
+opt-level = 2

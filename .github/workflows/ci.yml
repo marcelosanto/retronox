@@ -1,0 +1,38 @@
+name: CI
+
+on:
+    push:
+        branches: [main]
+    pull_request:
+        branches: [main]
+
+jobs:
+    test:
+        runs-on: ubuntu-latest
+        steps:
+            # O core é dependência por caminho: os dois repos
+            # precisam ficar lado a lado (../capixaba-emu).
+            - uses: actions/checkout@v4
+              with:
+                  path: retronox
+            - uses: actions/checkout@v4
+              with:
+                  repository: marcelosanto/capixaba-emu
+                  # A separação (crates/capixaba-frontend) entra
+                  # primeiro na dev; trocar para main quando ela
+                  # for promovida.
+                  ref: dev
+                  path: capixaba-emu
+            - uses: dtolnay/rust-toolchain@stable
+            - name: Dependências do desktop
+              run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libx11-dev libxi-dev libxrandr-dev libxcursor-dev libxkbcommon-dev zip
+            - name: Testes do app
+              working-directory: retronox
+              run: cargo test --locked --lib
+            - name: Compilar executável desktop
+              working-directory: retronox
+              shell: bash
+              run: sh scripts/build-desktop.sh
+
+# Pendência: workflow de release (APK/AAB assinado, AppImage,
+# zip Windows) ainda não foi portado do repo do core.

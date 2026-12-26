@@ -1,0 +1,40 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# Pacotes gerados
+*.apk
+*.aab
+*.AppImage
+dist/
+
+# Android / Gradle
+/android/app/build/
+/android/build/
+/android/.gradle/
+local.properties
+
+# Assinatura: chave nunca entra no repo
+*.keystore
+*.jks
+key.properties
+
+# Saves e ROMs do usuário
+*.sav
+*.sav.bak
+*.srm
+*.state*
+*.gb
+*.gbc
+*.gba
+roms/
+
+# Ambiente e temporários
+.env
+.env.*
+*.log
+*.tmp
+*~
+
+# Instruções internas de agentes (como no capixaba-emu)
+AGENTS.md
