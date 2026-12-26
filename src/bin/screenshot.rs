@@ -109,7 +109,8 @@ fn main() {
         std::thread::sleep(std::time::Duration::from_millis(17));
         let out = ctx.run(input, |ctx| app.desenhar(ctx));
         for (id, delta) in out.textures_delta.set {
-            if let egui::ImageData::Color(img) = delta.image {
+            {
+                let egui::ImageData::Color(img) = delta.image;
                 match delta.pos {
                     None => {
                         texturas.insert(id, (*img).clone());

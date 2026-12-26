@@ -33,6 +33,7 @@ pub mod ajustes;
 #[cfg(not(target_os = "android"))]
 mod desktop;
 mod saf;
+mod sincronia;
 mod capas_locais;
 
 const TURQUESA: Color32 = Color32::from_rgb(45, 212, 191);
@@ -269,6 +270,7 @@ struct Sessao {
     fps_contagem: u32,
     fps_desde: Instant,
     fps: f32,
+    compensacao: sincronia::Compensacao,
     audio: Option<audio::Saida>,
     input_anterior: Input,
     ultima_vibracao: Instant,
@@ -1824,6 +1826,7 @@ fn abrir_sessao(rom: &RomInfo, cache_dir: &Path, cfg: &Ajustes) -> Result<Sessao
         fps_contagem: 0,
         fps_desde: Instant::now(),
         fps: 0.0,
+        compensacao: Default::default(),
         audio: audio::Saida::abrir(cfg.latencia_audio_ms),
         input_anterior: Input::default(),
         ultima_vibracao: Instant::now() - Duration::from_secs(1),
@@ -2607,7 +2610,7 @@ impl App {
                         }
                     }
                     p.rect_stroke(capa, 14.0,
-                        Stroke::new(1.0, Color32::from_white_alpha(40)), StrokeKind::Inside);
+                        Stroke::new(1.0_f32, Color32::from_white_alpha(40)), StrokeKind::Inside);
                     p.text(Pos2::new(capa.left() + 2.0, capa.bottom() + 11.0),
                         Align2::LEFT_CENTER,
                         texto_que_cabe(&p, &resultado.cand.name,
@@ -2717,7 +2720,7 @@ impl App {
             Pos2::new(area.right() - margem - 20.0, area.top() + 36.0), Vec2::splat(40.0));
         let resp_eng = ui.interact(engrenagem, egui::Id::new("home-ajustes"), Sense::click());
         p.circle_filled(engrenagem.center(), 20.0, pal().card);
-        p.circle_stroke(engrenagem.center(), 20.0, Stroke::new(1.0, pal().lavanda_clara));
+        p.circle_stroke(engrenagem.center(), 20.0, Stroke::new(1.0_f32, pal().lavanda_clara));
         p.text(engrenagem.center(), Align2::CENTER_CENTER, "⚙", FontId::proportional(19.0), pal().titulo);
         if resp_eng.clicked() {
             self.aba = Aba::Ajustes;
@@ -2734,7 +2737,7 @@ impl App {
             let resp_lupa = ui.interact(lupa, egui::Id::new("home-busca"), Sense::click());
             p.circle_filled(lupa.center(), 20.0,
                 if self.busca_aberta { pal().lavanda_clara } else { pal().card });
-            p.circle_stroke(lupa.center(), 20.0, Stroke::new(1.0, pal().lavanda_clara));
+            p.circle_stroke(lupa.center(), 20.0, Stroke::new(1.0_f32, pal().lavanda_clara));
             desenhar_lupa(&p, lupa.center(), pal().titulo);
             if !self.busca.is_empty() && !self.busca_aberta {
                 p.circle_filled(lupa.center() + Vec2::new(13.0, -13.0), 5.0, pal().verde);
@@ -2765,7 +2768,7 @@ impl App {
                 p.rect_filled(balao.translate(Vec2::new(0.0, 3.0)), 16.0,
                     Color32::from_black_alpha(if pal().escuro { 70 } else { 22 }));
                 p.rect_filled(balao, 16.0, pal().card);
-                p.rect_stroke(balao, 16.0, Stroke::new(1.0, pal().divisor),
+                p.rect_stroke(balao, 16.0, Stroke::new(1.0_f32, pal().divisor),
                     StrokeKind::Inside);
                 desenhar_lupa(&p, Pos2::new(balao.left() + 22.0, balao.center().y),
                     pal().fraco);
@@ -2851,7 +2854,7 @@ impl App {
         let nav = Rect::from_min_max(Pos2::new(area.left(), area.bottom() - nav_h), area.max);
         p.rect_filled(nav, 0.0, pal().card);
         p.line_segment([nav.left_top(), nav.right_top()],
-            Stroke::new(1.0, pal().lavanda_clara));
+            Stroke::new(1.0_f32, pal().lavanda_clara));
         let abas = [(Aba::Inicio, "●", "Início"), (Aba::Biblioteca, "🎮", "Biblioteca"),
                     (Aba::Ajustes, "⚙", "Ajustes")];
         for (i, (aba, icone, rotulo)) in abas.iter().enumerate() {
@@ -3043,7 +3046,7 @@ impl App {
             let ativo = self.filtro == *filtro;
             p.rect_filled(chip, 17.0, if ativo { pal().roxo_fundo } else { pal().card });
             if !ativo {
-                p.rect_stroke(chip, 17.0, Stroke::new(1.0, pal().lavanda_clara), StrokeKind::Inside);
+                p.rect_stroke(chip, 17.0, Stroke::new(1.0_f32, pal().lavanda_clara), StrokeKind::Inside);
             }
             p.text(chip.center(), Align2::CENTER_CENTER, *rotulo,
                 fonte_chip.clone(), if ativo { Color32::WHITE } else { pal().fraco });
@@ -3198,7 +3201,7 @@ impl App {
                 let uv = uv_cover(tex.size_vec2(), capa.size());
                 // Recorte arredondado simples: imagem + borda.
                 p.image(tex.id(), capa, uv, Color32::WHITE);
-                p.rect_stroke(capa, raio, Stroke::new(1.0, Color32::from_black_alpha(24)), StrokeKind::Inside);
+                p.rect_stroke(capa, raio, Stroke::new(1.0_f32, Color32::from_black_alpha(24)), StrokeKind::Inside);
                 true
             }
             None => {
@@ -3259,6 +3262,7 @@ impl App {
             RestaurarPadrao,
             Privacidade,
             ExportarBackup,
+            #[cfg(not(target_os="android"))]
             RemapearTecla(usize),
             Aviso(&'static str),
         }
@@ -3541,7 +3545,7 @@ impl App {
                     desc: "Alternativa sem o seletor do sistema".into(),
                     acao: Acao::NavegarPastas },
             ]),
-            ("✚", "Controles", { let mut linhas_controle = vec![
+            ("✚", "Controles", { let linhas_controle = vec![
                 Linha::Chips { rotulo: "Direcional", desc: "Cruz de setinhas ou analógico redondo",
                     opcoes: &["Setinhas", "Analógico"],
                     ativo: match cfg.direcional {
@@ -3575,6 +3579,8 @@ impl App {
                 Linha::Info { rotulo: "Teclado (PC)",
                     desc: "Setas, Z/X, Q/W, Enter, Shift=Select, F5/F8 estado".into() },
             ];
+            #[cfg(not(target_os="android"))]
+            let mut linhas_controle = linhas_controle;
             #[cfg(not(target_os="android"))]
             {
                 let nome_controle = self.controle.nome();
@@ -3629,7 +3635,7 @@ impl App {
             p.rect_filled(card.translate(Vec2::new(0.0, 4.0)), 20.0,
                 Color32::from_black_alpha(24));
             p.rect_filled(card, 20.0, pal().card);
-            p.rect_stroke(card, 20.0, Stroke::new(1.0, pal().lavanda_clara),
+            p.rect_stroke(card, 20.0, Stroke::new(1.0_f32, pal().lavanda_clara),
                 StrokeKind::Inside);
             p.text(Pos2::new(card.left() + 18.0, card.top() + 22.0),
                 Align2::LEFT_CENTER, "Prévia de vídeo",
@@ -3652,7 +3658,7 @@ impl App {
                     Color32::WHITE);
             }
             if cfg.crt > 0 { desenhar_crt(&p, tela, cfg.crt); }
-            p.rect_stroke(area_img, 12.0, Stroke::new(1.0, pal().divisor),
+            p.rect_stroke(area_img, 12.0, Stroke::new(1.0_f32, pal().divisor),
                 StrokeKind::Inside);
         }
         let altura_total: f32 =
@@ -3673,7 +3679,7 @@ impl App {
                     p.rect_filled(card.translate(Vec2::new(0.0, 4.0)), 20.0,
                         Color32::from_black_alpha(24));
                     p.rect_filled(card, 20.0, pal().card);
-                    p.rect_stroke(card, 20.0, Stroke::new(1.0, pal().lavanda_clara),
+                    p.rect_stroke(card, 20.0, Stroke::new(1.0_f32, pal().lavanda_clara),
                         StrokeKind::Inside);
                     let c = Pos2::new(card.left() + 34.0, card.top() + 30.0);
                     p.circle_filled(c, 16.0, pal().lavanda_clara);
@@ -3690,7 +3696,7 @@ impl App {
                         if ry > card.top() + 54.0 {
                             p.line_segment(
                                 [Pos2::new(r.left(), ry), Pos2::new(r.right(), ry)],
-                                Stroke::new(1.0, pal().divisor));
+                                Stroke::new(1.0_f32, pal().divisor));
                         }
                         let (rotulo, desc): (&str, &str) = match linha {
                             Linha::Chips { rotulo, desc, .. } => (rotulo, desc),
@@ -3880,6 +3886,7 @@ impl App {
                     };
                     if self.sessao.is_some() { self.avisar(msg); } else { self.mensagem = msg; }
                 }
+                #[cfg(not(target_os="android"))]
                 Acao::RemapearTecla(i) => { self.remapeando = Some(i); }
                 Acao::Aviso(texto) => {
                     if self.sessao.is_some() {
@@ -4156,13 +4163,13 @@ impl App {
         let resp_voltar = ui.interact(voltar, egui::Id::new("voltar"), Sense::click());
         p.circle_filled(voltar.center() + Vec2::new(0.0, 2.0), 19.0, Color32::from_black_alpha(28));
         p.circle_filled(voltar.center(), 19.0, pal().card);
-        p.circle_stroke(voltar.center(), 19.0, Stroke::new(1.0, pal().lavanda_clara));
+        p.circle_stroke(voltar.center(), 19.0, Stroke::new(1.0_f32, pal().lavanda_clara));
         p.text(voltar.center(), Align2::CENTER_CENTER, "‹", FontId::proportional(26.0), pal().titulo);
         let menu_rect = Rect::from_min_size(Pos2::new(area.right() - 150.0, area.top() + 14.0), Vec2::new(86.0, 40.0));
         let resp_menu = ui.interact(menu_rect, egui::Id::new("menu-jogo"), Sense::click());
         p.rect_filled(menu_rect.translate(Vec2::new(0.0, 2.0)), 20.0, Color32::from_black_alpha(28));
         p.rect_filled(menu_rect, 20.0, if self.painel_jogo.is_some() { pal().lavanda_clara } else { pal().card });
-        p.rect_stroke(menu_rect, 20.0, Stroke::new(1.0, pal().lavanda_clara), StrokeKind::Inside);
+        p.rect_stroke(menu_rect, 20.0, Stroke::new(1.0_f32, pal().lavanda_clara), StrokeKind::Inside);
         p.text(menu_rect.center(), Align2::CENTER_CENTER, "☰  Menu", FontId::proportional(14.0), pal().titulo);
         if resp_menu.clicked() && !self.dialogo_sair {
             self.painel_jogo = if self.painel_jogo.is_some() {
@@ -4176,7 +4183,7 @@ impl App {
         let resp_pausa = ui.interact(pausa_rect, egui::Id::new("pausa"), Sense::click());
         p.circle_filled(pausa_rect.center() + Vec2::new(0.0, 2.0), 19.0, Color32::from_black_alpha(28));
         p.circle_filled(pausa_rect.center(), 19.0, pal().card);
-        p.circle_stroke(pausa_rect.center(), 19.0, Stroke::new(1.0, pal().lavanda_clara));
+        p.circle_stroke(pausa_rect.center(), 19.0, Stroke::new(1.0_f32, pal().lavanda_clara));
 
         // Proteção ao sair: voltar (botão, Esc ou gesto/botão
         // voltar do Android) não sai direto — abre o diálogo.
@@ -4277,6 +4284,11 @@ impl App {
             // Teto anti-espiral: no máximo ~3 quadros de atraso
             // além do que a velocidade pede por apresentação.
             let teto = FRAME * (3 + (velocidade.ceil() as u32));
+            if velocidade != 1.0 || cfg.mudo {
+                s.compensacao = Default::default();
+            } else if s.acumulado > teto {
+                s.compensacao.atraso((s.acumulado - teto).as_secs_f64());
+            }
             if s.acumulado > teto {
                 s.acumulado = teto;
             }
@@ -4317,7 +4329,13 @@ impl App {
                     }
                     if let Some(saida) = s.audio.as_mut() {
                         saida.definir_latencia(cfg.latencia_audio_ms);
+                        s.compensacao.aplicar(&mut audio);
+                        #[cfg(not(target_os = "android"))]
                         saida.escrever(&audio);
+                        #[cfg(target_os = "android")]
+                        if !saida.escrever(&audio) {
+                            s.audio = None;
+                        }
                     }
                 }
             }
@@ -4563,7 +4581,7 @@ impl App {
             p.rect_filled(caixa.translate(Vec2::new(0.0, 3.0)), 16.0,
                 Color32::from_black_alpha(40));
             p.rect_filled(caixa, 16.0, pal().card);
-            p.rect_stroke(caixa, 16.0, Stroke::new(1.0, pal().lavanda_clara),
+            p.rect_stroke(caixa, 16.0, Stroke::new(1.0_f32, pal().lavanda_clara),
                 StrokeKind::Inside);
             p.galley(Pos2::new(caixa.center().x - galley.size().x / 2.0,
                 caixa.top() + 9.0), galley, pal().titulo);
@@ -4645,7 +4663,7 @@ impl App {
         y += 72.0;
         p.line_segment(
             [Pos2::new(card.left() + margem, y), Pos2::new(card.right() - margem, y)],
-            Stroke::new(1.0, pal().lavanda_clara));
+            Stroke::new(1.0_f32, pal().lavanda_clara));
         y += 12.0;
         // Itens do menu (rolável em paisagem).
         let itens: [(&str, &str, String); 8] = [
@@ -4832,7 +4850,7 @@ impl App {
                         pal().superficie_clara
                     });
                     p.rect_stroke(r, 16.0, Stroke::new(
-                        if atual { 1.5 } else { 1.0 },
+                        if atual { 1.5 } else { 1.0_f32 },
                         if atual { pal().lavanda } else { pal().lavanda_clara }),
                         StrokeKind::Inside);
                     // Miniatura + slot/data em cima, botões embaixo.
@@ -4984,7 +5002,7 @@ impl App {
                             continue;
                         }
                         p.rect_filled(r, 14.0, pal().superficie_clara);
-                        p.rect_stroke(r, 14.0, Stroke::new(1.0, pal().lavanda_clara),
+                        p.rect_stroke(r, 14.0, Stroke::new(1.0_f32, pal().lavanda_clara),
                             StrokeKind::Inside);
                         p.text(Pos2::new(r.left() + 14.0, r.center().y - 8.0),
                             Align2::LEFT_CENTER,
@@ -5014,7 +5032,7 @@ impl App {
             Pos2::new(card.right() - margem, card.bottom() - 14.0));
         p.line_segment([Pos2::new(form.left(), form.top() - 4.0),
                         Pos2::new(form.right(), form.top() - 4.0)],
-            Stroke::new(1.0, pal().lavanda_clara));
+            Stroke::new(1.0_f32, pal().lavanda_clara));
         p.text(Pos2::new(form.left(), form.top() + 14.0), Align2::LEFT_CENTER,
             "Adicionar cheat", FontId::proportional(15.0), pal().texto);
         let campo_nome = Rect::from_min_size(
@@ -5049,7 +5067,7 @@ impl App {
         p.rect_filled(card.translate(Vec2::new(0.0, 6.0)), 24.0,
             Color32::from_black_alpha(44));
         p.rect_filled(card, 24.0, pal().card);
-        p.rect_stroke(card, 24.0, Stroke::new(1.0, pal().lavanda_clara), StrokeKind::Inside);
+        p.rect_stroke(card, 24.0, Stroke::new(1.0_f32, pal().lavanda_clara), StrokeKind::Inside);
         let cfg = self.cfg();
         let (hardcore, estados) = match self.sessao.as_ref() {
             Some(s) => (s.hardcore, s.rewind_ring.len()),
@@ -5531,7 +5549,7 @@ impl App {
             p.rect_stroke(
                 r,
                 14.0,
-                Stroke::new(if sel { 3.0 } else { 1.5 },
+                Stroke::new(if sel { 3.0 } else { 1.5_f32 },
                     if sel { pal().verde_texto } else { Color32::from_rgba_unmultiplied(120, 100, 190, 110) }),
                 StrokeKind::Outside,
             );
@@ -5549,7 +5567,7 @@ impl App {
         p.rect_filled(painel.translate(Vec2::new(0.0, 4.0)), 18.0,
             Color32::from_rgba_unmultiplied(120, 100, 190, 70));
         p.rect_filled(painel, 18.0, pal().card);
-        p.rect_stroke(painel, 18.0, Stroke::new(1.0, pal().lavanda_clara), StrokeKind::Inside);
+        p.rect_stroke(painel, 18.0, Stroke::new(1.0_f32, pal().lavanda_clara), StrokeKind::Inside);
         p.text(
             Pos2::new(painel.left() + 16.0, painel.top() + 20.0),
             Align2::LEFT_CENTER,
@@ -5641,8 +5659,6 @@ impl App {
 
 struct Layout {
     corpo: Rect,
-    moldura: Rect,
-    tela: Rect,
     /// Área de apresentação dos modos de escala. No retrato é
     /// maior que a tela 3:2 da moldura: sem isso, num jogo GBA
     /// (240x160 = 3:2) ajustar/preencher/esticar davam o mesmo
@@ -5691,8 +5707,6 @@ impl Layout {
             let b_centro = ab_centro + Vec2::new(-raio * 1.15, raio * 0.75);
             Self {
                 corpo,
-                moldura,
-                tela,
                 area_tela: tela,
                 l: Rect::from_min_size(Pos2::new(corpo.left() + 16.0, corpo.top() + 12.0), Vec2::new(76.0, 30.0)),
                 r: Rect::from_min_size(Pos2::new(corpo.right() - 92.0, corpo.top() + 12.0), Vec2::new(76.0, 30.0)),
@@ -5725,10 +5739,6 @@ impl Layout {
                 Pos2::new(corpo.center().x - (largura_tela + 24.0) / 2.0, corpo.top() + 104.0),
                 Vec2::new(largura_tela + 24.0, altura_tela + 34.0),
             );
-            let tela = Rect::from_min_size(
-                Pos2::new(moldura.left() + 12.0, moldura.top() + 12.0),
-                Vec2::new(largura_tela, altura_tela),
-            );
             let cy = moldura.bottom() + (corpo.bottom() - moldura.bottom()) * 0.42;
             let dpad_centro = Pos2::new(corpo.left() + corpo.width() * 0.26, cy);
             let braco = corpo.width() * 0.17;
@@ -5753,8 +5763,6 @@ impl Layout {
             );
             Self {
                 corpo,
-                moldura,
-                tela,
                 area_tela,
                 l: Rect::from_min_size(Pos2::new(corpo.left() + 26.0, corpo.top() + 16.0), Vec2::new(86.0, 30.0)),
                 r: Rect::from_min_size(Pos2::new(corpo.right() - 112.0, corpo.top() + 16.0), Vec2::new(86.0, 30.0)),
@@ -5787,7 +5795,7 @@ impl Layout {
         let moldura = corpo.shrink(10.0);
         let tela = moldura.shrink(14.0);
         let fora = Rect::from_min_size(Pos2::new(-500.0, -500.0), Vec2::splat(10.0));
-        Self { corpo, moldura, tela, area_tela: tela,
+        Self { corpo, area_tela: tela,
             l: fora, r: fora, cima: fora, baixo: fora, esquerda: fora, direita: fora,
             dpad_centro: Pos2::new(-500.0, -500.0), dpad_braco: 40.0,
             a: fora, b: fora, a_centro: Pos2::new(-500.0, -500.0),
@@ -5862,7 +5870,7 @@ fn folha(p: &egui::Painter, area: Rect, largura_max: f32) -> Rect {
     p.rect_filled(card.translate(Vec2::new(0.0, 6.0)), 24.0,
         Color32::from_black_alpha(44));
     p.rect_filled(card, 24.0, pal().card);
-    p.rect_stroke(card, 24.0, Stroke::new(1.0, pal().lavanda_clara), StrokeKind::Inside);
+    p.rect_stroke(card, 24.0, Stroke::new(1.0_f32, pal().lavanda_clara), StrokeKind::Inside);
     card
 }
 
@@ -5982,7 +5990,7 @@ fn desenhar_crt(p: &egui::Painter, tela: Rect, intensidade: u8) {
     let mut y = tela.top();
     while y < tela.bottom() {
         clip.line_segment([Pos2::new(tela.left(),y),Pos2::new(tela.right(),y)],
-            Stroke::new(1.0, Color32::from_black_alpha((70.0*k) as u8)));
+            Stroke::new(1.0_f32, Color32::from_black_alpha((70.0*k) as u8)));
         y += 3.0;
     }
     clip.circle_filled(tela.center(), tela.width()*0.42,
@@ -5990,7 +5998,7 @@ fn desenhar_crt(p: &egui::Painter, tela: Rect, intensidade: u8) {
     // Vinheta: bordas escurecendo em camadas.
     for j in 0..6 {
         let r = tela.shrink(j as f32 * 3.0);
-        clip.rect_stroke(r, 10.0, Stroke::new(3.0,
+        clip.rect_stroke(r, 10.0, Stroke::new(3.0_f32,
             Color32::from_black_alpha(((46 - j*6) as f32 * k) as u8)), StrokeKind::Inside);
     }
     // Cantos curvados.
@@ -6030,12 +6038,12 @@ fn desenhar_corpo(p: &egui::Painter, layout: &Layout, paisagem: bool, tela: Rect
         if moldura_tipo == Moldura::Colorida {
             for (i, cor) in [rgb(239,68,68), rgb(245,183,49), rgb(62,207,155), rgb(56,189,248)].iter().enumerate() {
                 let y = corpo.top() + 18.0 + i as f32 * 7.0;
-                p.line_segment([Pos2::new(corpo.left()+24.0,y), Pos2::new(corpo.right()-24.0,y)], Stroke::new(3.0,*cor));
+                p.line_segment([Pos2::new(corpo.left()+24.0,y), Pos2::new(corpo.right()-24.0,y)], Stroke::new(3.0_f32,*cor));
             }
         }
     }
     textura_corpo(p, corpo);
-    p.rect_stroke(corpo, 36.0, Stroke::new(1.5, pal().lavanda_clara), StrokeKind::Inside);
+    p.rect_stroke(corpo, 36.0, Stroke::new(1.5_f32, pal().lavanda_clara), StrokeKind::Inside);
     // Moldura acompanha a tela final do modo de escala, pra
     // preencher/esticar não vazarem pra fora do card branco.
     let moldura = Rect::from_min_max(
@@ -6067,7 +6075,7 @@ fn desenhar_corpo(p: &egui::Painter, layout: &Layout, paisagem: bool, tela: Rect
             let x = corpo.right() - 34.0 - i as f32 * 11.0;
             p.line_segment(
                 [Pos2::new(x, corpo.bottom() - 40.0), Pos2::new(x - 12.0, corpo.bottom() - 22.0)],
-                Stroke::new(3.5, pal().lavanda),
+                Stroke::new(3.5_f32, pal().lavanda),
             );
         }
     }
@@ -6190,7 +6198,7 @@ fn desenhar_analogico(
     p.circle_filled(centro, braco * 1.02, escura);
     p.circle_filled(centro, braco * 0.94, cor);
     p.circle_filled(centro, braco * 0.80, escura);
-    p.circle_stroke(centro, braco * 0.80, Stroke::new(2.0,
+    p.circle_stroke(centro, braco * 0.80, Stroke::new(2.0_f32,
         Color32::from_white_alpha(70)));
     // Haste + chapéu inclinado.
     let chapeu = centro + vetor * braco * 0.42;
@@ -6232,7 +6240,7 @@ fn pilula(
         ),
     };
     p.rect_filled(r, r.height() / 2.0, fundo);
-    p.rect_stroke(r, r.height() / 2.0, Stroke::new(1.0, pal().lavanda_clara), StrokeKind::Inside);
+    p.rect_stroke(r, r.height() / 2.0, Stroke::new(1.0_f32, pal().lavanda_clara), StrokeKind::Inside);
     p.text(r.center(), Align2::CENTER_CENTER, rotulo, FontId::proportional(12.0), texto);
 }
 
@@ -6317,8 +6325,8 @@ fn desenhar_cartucho(p: &egui::Painter, centro: Pos2, escala: f32) {
     for (dx, dy, cor) in [(-118.0, -64.0, pal().lavanda), (112.0, -78.0, pal().lavanda),
                           (124.0, 26.0, pal().menta), (-126.0, 44.0, pal().menta)] {
         let c = centro + Vec2::new(dx * escala, dy * escala);
-        p.line_segment([c - Vec2::new(7.0, 0.0), c + Vec2::new(7.0, 0.0)], Stroke::new(3.0, cor));
-        p.line_segment([c - Vec2::new(0.0, 7.0), c + Vec2::new(0.0, 7.0)], Stroke::new(3.0, cor));
+        p.line_segment([c - Vec2::new(7.0, 0.0), c + Vec2::new(7.0, 0.0)], Stroke::new(3.0_f32, cor));
+        p.line_segment([c - Vec2::new(0.0, 7.0), c + Vec2::new(0.0, 7.0)], Stroke::new(3.0_f32, cor));
     }
     // Coração pixel lavanda.
     let coracao = centro + Vec2::new(98.0 * escala, -88.0 * escala);
@@ -6333,22 +6341,22 @@ fn desenhar_cartucho(p: &egui::Painter, centro: Pos2, escala: f32) {
         Color32::from_rgba_unmultiplied(120, 100, 190, 70));
     gradiente_vertical(p, corpo, 16.0, pal().cartucho_topo,
         pal().cartucho_base);
-    p.rect_stroke(corpo, 16.0, Stroke::new(1.5, pal().cartucho_borda), StrokeKind::Inside);
+    p.rect_stroke(corpo, 16.0, Stroke::new(1.5_f32, pal().cartucho_borda), StrokeKind::Inside);
     // Ranhuras do topo.
     for i in 0..5 {
         let x = corpo.left() + 18.0 + i as f32 * 10.0;
         p.line_segment([Pos2::new(x, corpo.top() + 10.0), Pos2::new(x, corpo.top() + 34.0)],
-            Stroke::new(3.0, pal().cartucho_borda));
+            Stroke::new(3.0_f32, pal().cartucho_borda));
         let x2 = corpo.right() - 18.0 - i as f32 * 10.0;
         p.line_segment([Pos2::new(x2, corpo.top() + 10.0), Pos2::new(x2, corpo.top() + 34.0)],
-            Stroke::new(3.0, pal().cartucho_borda));
+            Stroke::new(3.0_f32, pal().cartucho_borda));
     }
     // Rótulo.
     let rotulo = Rect::from_min_size(
         Pos2::new(corpo.left() + 20.0, corpo.top() + 48.0),
         Vec2::new(corpo.width() - 40.0, corpo.height() - 84.0));
     p.rect_filled(rotulo, 10.0, pal().superficie_clara);
-    p.rect_stroke(rotulo, 10.0, Stroke::new(1.0, pal().lavanda_clara), StrokeKind::Inside);
+    p.rect_stroke(rotulo, 10.0, Stroke::new(1.0_f32, pal().lavanda_clara), StrokeKind::Inside);
     desenhar_logo(p, Pos2::new(rotulo.center().x, rotulo.top() + 34.0), 44.0);
     p.text(Pos2::new(rotulo.center().x, rotulo.top() + 74.0), Align2::CENTER_CENTER,
         "RetroNox", FontId::proportional(15.0), pal().titulo);
@@ -6364,10 +6372,10 @@ fn desenhar_cartucho(p: &egui::Painter, centro: Pos2, escala: f32) {
 /// Lupa desenhada (a fonte não tem glifo confiável).
 fn desenhar_lupa(p: &egui::Painter, centro: Pos2, cor: Color32) {
     let c = centro + Vec2::new(-2.0, -2.0);
-    p.circle_stroke(c, 7.0, Stroke::new(2.2, cor));
+    p.circle_stroke(c, 7.0, Stroke::new(2.2_f32, cor));
     p.line_segment(
         [c + Vec2::new(5.0, 5.0), c + Vec2::new(10.5, 10.5)],
-        Stroke::new(2.6, cor));
+        Stroke::new(2.6_f32, cor));
 }
 
 /// Cena de exemplo da prévia de vídeo (240x160): céu, sol,
@@ -6376,7 +6384,7 @@ fn desenhar_lupa(p: &egui::Painter, centro: Pos2, cor: Color32) {
 fn imagem_exemplo() -> (usize, usize, Vec<u32>) {
     let (w, h) = (240usize, 160usize);
     let mut px = vec![0u32; w * h];
-    let mut set = |px: &mut Vec<u32>, x: i32, y: i32, cor: u32| {
+    let set = |px: &mut Vec<u32>, x: i32, y: i32, cor: u32| {
         if x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h {
             px[y as usize * w + x as usize] = cor;
         }
@@ -6565,6 +6573,7 @@ mod audio {
 
     pub struct Saida {
         stream: *mut c_void,
+        pendente: Vec<i16>,
         latencia_ms: u16,
     }
     // AAudioStream é thread-safe pra write/close.
@@ -6593,7 +6602,7 @@ mod audio {
                     AAudioStream_close(stream);
                     return None;
                 }
-                Some(Self { stream, latencia_ms })
+                Some(Self { stream, latencia_ms, pendente: Vec::with_capacity(3200) })
             }
         }
 
@@ -6604,19 +6613,12 @@ mod audio {
                 }
             }
         }
-        pub fn escrever(&mut self, amostras: &[i16]) {
-            if amostras.is_empty() {
-                return;
-            }
-            let frames = (amostras.len() / 2) as i32;
-            unsafe {
-                AAudioStream_write(
-                    self.stream,
-                    amostras.as_ptr() as *const c_void,
-                    frames,
-                    0, // não bloqueia a emulação
-                );
-            }
+        pub fn escrever(&mut self, amostras: &[i16]) -> bool {
+            let stream = self.stream;
+            super::sincronia::enviar(&mut self.pendente, amostras, |pcm| unsafe {
+                if pcm.is_empty() { return 0; }
+                AAudioStream_write(stream, pcm.as_ptr().cast(), (pcm.len()/2) as i32, 0)
+            })
         }
     }
 

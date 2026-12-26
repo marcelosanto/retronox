@@ -1,7 +1,10 @@
 # capixaba-emu em eframe/egui (Android + desktop)
 
-Frontend eframe/egui integrado à fonte em `eframe/`, reusando
-o core Rust da raiz por path (`..`). Android, Linux e Windows usam eframe e acompanham a versão do core. SDL2 é exclusivo do R36S.
+O aplicativo Android, Linux e Windows fica em `retronox/src` e depende de
+`../capixaba-emu` e `../capixaba-emu/crates/capixaba-frontend`. SDL2 é exclusivo do R36S.
+A pasta antiga `../capixaba-emu/eframe` ainda é usada pelos scripts legados de
+Android, desktop e Windows daquele repositório. Para novas builds, use os
+scripts do RetroNox. Consulte [Distribuição](distribuicao.md).
 
 ## O que funciona
 - **0.9.0 — funcionalidades completas + desktop**: moldura/skin

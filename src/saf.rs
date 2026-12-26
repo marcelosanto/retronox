@@ -84,7 +84,7 @@ mod imp {
                     let texto = env
                         .cast_local::<JString>(obj)
                         .ok()
-                        .and_then(|js| env.get_string(&js).ok().map(|t| -> String { t.into() }));
+                        .and_then(|js| js.mutf8_chars(env).ok().map(String::from));
                     if let Some(s) = texto {
                         if !s.is_empty() {
                             return s;
@@ -126,8 +126,7 @@ mod imp {
             let js = env
                 .cast_local::<JString>(obj)
                 .map_err(|e| format!("SAF/JNI: {e}"))?;
-            let texto = env
-                .get_string(&js)
+            let texto = js.mutf8_chars(env)
                 .map_err(|e| format!("SAF/JNI: {e}"))?;
             let s: String = texto.into();
             if let Some(erro) = s.strip_prefix("ERRO: ") {
@@ -177,14 +176,6 @@ mod imp {
             })?;
             Ok(())
         })
-    }
-
-    pub fn nome_arvore(tree_uri: &str) -> Result<String, String> {
-        chamar_string(
-            jni_str!("nomeArvore"),
-            jni_sig!("(Ljava/lang/String;)Ljava/lang/String;"),
-            &[tree_uri],
-        )
     }
 
     pub fn listar(tree_uri: &str) -> Result<Vec<ItemSaf>, String> {
@@ -281,7 +272,7 @@ mod imp {
                 .map_err(|e| format!("SAF/JNI: {e}"))?;
             // SAFETY: região dentro do array recém-criado.
             let bytes_i8: Vec<i8> = dados.iter().map(|b| *b as i8).collect();
-            env.set_byte_array_region(&array, 0, &bytes_i8)
+            array.set_region(env, 0, &bytes_i8)
                 .map_err(|e| format!("SAF/JNI: {e}"))?;
             let retorno = env
                 .call_method(
@@ -303,14 +294,6 @@ mod imp {
                 Err(erro_java(env, activity))
             }
         })
-    }
-
-    pub fn renomear(doc_uri: &str, novo_nome: &str) -> Result<String, String> {
-        chamar_string(
-            jni_str!("renomearDocumento"),
-            jni_sig!("(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"),
-            &[doc_uri, novo_nome],
-        )
     }
 
     pub fn apagar(doc_uri: &str) -> Result<(), String> {
@@ -349,9 +332,6 @@ mod imp {
     pub fn fechar_app() -> Result<(), String> {
         Err("fechar o app pela Activity só existe no Android".into())
     }
-    pub fn nome_arvore(_tree_uri: &str) -> Result<String, String> {
-        indisponivel()
-    }
     pub fn listar(_tree_uri: &str) -> Result<Vec<ItemSaf>, String> {
         indisponivel()
     }
@@ -370,9 +350,6 @@ mod imp {
     pub fn escrever(_doc_uri: &str, _dados: &[u8]) -> Result<(), String> {
         indisponivel()
     }
-    pub fn renomear(_doc_uri: &str, _novo_nome: &str) -> Result<String, String> {
-        indisponivel()
-    }
     pub fn apagar(_doc_uri: &str) -> Result<(), String> {
         indisponivel()
     }
@@ -381,8 +358,6 @@ mod imp {
 #[cfg(target_os = "android")]
 pub use imp::{abrir_seletor, registrar};
 pub use imp::{apagar, criar, escrever, fechar_app, ler, ler_limitado, listar, uri_documento, vibrar};
-#[allow(unused_imports)]
-pub use imp::{nome_arvore, renomear};
 
 /// Resultado do seletor gravado pela MainActivity em
 /// filesDir/saf-pasta.txt: "URI\nNome" | "CANCELADO" | "ERRO\nmsg".
