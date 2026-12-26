@@ -1,0 +1,110 @@
+name: Release RetroNox
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        plataforma: [linux, windows, android]
+    runs-on: ${{ matrix.plataforma == 'windows' && 'windows-latest' || 'ubuntu-24.04' }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: retronox
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: retronox
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: marcelosanto/capixaba-emu
+          ref: ${{ github.ref }}
+          path: capixaba-emu
+          persist-credentials: false
+      - name: Conferir versão e tag
+        run: |
+          sh scripts/verificar-versao.sh "$GITHUB_REF_NAME"
+          mkdir -p dist
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Preparar banco de cheats
+        run: sh ../capixaba-emu/scripts/gerar-banco-cheats.sh
+      - name: AppImage Linux
+        if: matrix.plataforma == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libudev-dev libx11-dev libxi-dev libxrandr-dev libxcursor-dev libxkbcommon-dev
+          cargo test --locked --all-targets
+          sh scripts/build-desktop.sh
+          sh scripts/build-appimage.sh "${GITHUB_REF_NAME#v}" target/release/retronox dist
+          test "$(dist/*.AppImage --appimage-extract-and-run --version)" = "capixaba-emu ${GITHUB_REF_NAME#v}"
+      - name: ZIP Windows nativo
+        if: matrix.plataforma == 'windows'
+        run: |
+          export PATH="/c/Program Files/LLVM/bin:$PATH"
+          sh scripts/build-desktop.sh
+          pasta="retronox-$GITHUB_REF_NAME-windows-x86_64"
+          mkdir -p "$pasta/roms"
+          cp target/release/retronox.exe README.md LICENSE "$pasta/"
+          cp -r ../capixaba-emu/cheats "$pasta/"
+          7z a -tzip "dist/$pasta.zip" "$pasta"
+          7z t "dist/$pasta.zip"
+      - uses: actions/setup-java@v4
+        if: matrix.plataforma == 'android'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        if: matrix.plataforma == 'android'
+        with:
+          gradle-version: '9.3.1'
+      - name: Compilar AAB e APK arm64
+        if: matrix.plataforma == 'android'
+        env:
+          CAPIXABA_NDK_VERSION: '30.0.15729638'
+        run: |
+          rustup target add aarch64-linux-android
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;$CAPIXABA_NDK_VERSION"
+          sh build-apk.sh --bundle
+          sh build-apk.sh --aligned
+          unzip -Z1 target/apk-manual/aligned.apk > target/apk-files.txt
+          grep -Fxq lib/arm64-v8a/libcapixaba_eframe_teste.so target/apk-files.txt
+      - name: Assinar e verificar Android
+        if: matrix.plataforma == 'android'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: sh scripts/assinar-android.sh target/retronox-release.aab target/apk-manual/aligned.apk "dist/retronox-$GITHUB_REF_NAME"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pacote-${{ matrix.plataforma }}
+          path: retronox/dist/*
+          if-no-files-found: error
+  publicar:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pacote-*
+          merge-multiple: true
+          path: dist
+      - name: Publicar os quatro arquivos no GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for ext in apk aab AppImage zip; do
+            test -s dist/*."$ext"
+          done
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
