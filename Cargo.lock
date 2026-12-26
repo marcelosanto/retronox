@@ -286,11 +286,11 @@ dependencies = [
 
 [[package]]
 name = "capixaba-emu"
-version = "0.20.4-c"
+version = "0.20.5"
 
 [[package]]
 name = "capixaba-frontend"
-version = "0.20.4-c"
+version = "0.20.5"
 dependencies = [
  "capixaba-emu",
 ]
