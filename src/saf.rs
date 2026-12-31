@@ -1,15 +1,7 @@
-//! SAF (Storage Access Framework) via JNI.
-//!
-//! O seletor de pasta é o do Android (Arquivos), lançado pela
-//! MainActivity Java (subclasse de NativeActivity) com
-//! ACTION_OPEN_DOCUMENT_TREE; a permissão fica persistida lá
-//! (takePersistableUriPermission) e o resultado volta num arquivo
-//! no filesDir que a UI lê ao retomar. Listar/ler/criar/escrever
-//! documentos da árvore concedida chama os métodos da Activity
-//! via JNI (ContentResolver + DocumentsContract do lado Java) —
-//! a classe vem do objeto Activity, sem FindClass de thread
-//! nativa (que não enxerga classe do app).
-//!
+//! SAF (Storage Access Framework) via JNI: a MainActivity lança o
+//! seletor de pasta do Android e persiste a permissão; listar/ler/
+//! escrever na árvore concedida chama a Activity via JNI (a classe
+//! vem do objeto Activity, sem FindClass de thread nativa).
 //! Fora do Android tudo vira erro amigável: PC usa pasta comum.
 
 use std::path::PathBuf;

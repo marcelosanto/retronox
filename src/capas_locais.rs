@@ -1,6 +1,7 @@
 //! Capas da mesma pasta da ROM. Não copiar para o cache por título:
 //! duas pastas podem conter jogos homônimos com artes diferentes.
-use super::{decodificar_imagem, egui, saf};
+use crate::biblioteca::decodificar_imagem;
+use super::{egui, saf};
 use std::{
     collections::{HashMap, HashSet},
     io::Read,
@@ -190,7 +191,7 @@ mod tests {
             std::fs::write(dir.join("teste.gba"), []).unwrap();
         }
         let arquivo = outra.join("teste.png");
-        std::fs::write(&arquivo, crate::ECLIPSE_PNG).unwrap();
+        std::fs::write(&arquivo, crate::desenho::ECLIPSE_PNG).unwrap();
         let cache = base.join("cache");
         std::fs::create_dir_all(cache.join("capas/gba")).unwrap();
         std::fs::write(cache.join("capas/gba/teste.png"), b"invalida").unwrap();
