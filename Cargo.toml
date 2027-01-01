@@ -19,7 +19,7 @@ png = "0.18.1"
 ureq = { version = "3.6.0", features = ["rustls", "socks-proxy"] }
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
-eframe = { version = "0.32", default-features = false, features = ["x11"] }
+eframe = { version = "0.32", default-features = false, features = ["x11", "wayland"] }
 # Desktop (Linux/Windows): áudio e controle físico. Fora do
 # Android, que usa AAudio + touch (sem essas deps no APK).
 cpal = "0.18"

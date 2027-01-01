@@ -46,6 +46,7 @@ impl App {
             RestaurarPadrao,
             Privacidade,
             ExportarBackup,
+            ImportarBackup,
             #[cfg(not(target_os="android"))]
             RemapearTecla(usize),
             Aviso(&'static str),
@@ -401,6 +402,8 @@ impl App {
                 }
                 linhas.push(Linha::Acao { rotulo: "Exportar backup",
                     desc: "Dados internos em ZIP. Saves externos ficam na pasta dos jogos".into(), acao: Acao::ExportarBackup });
+                linhas.push(Linha::Acao { rotulo: "Importar backup",
+                    desc: "Restaura ajustes, favoritos, layout e estados de um ZIP".into(), acao: Acao::ImportarBackup });
                 linhas
             }),
         ];
@@ -669,12 +672,44 @@ impl App {
                 }
                 Acao::Privacidade => self.privacidade = true,
                 Acao::ExportarBackup => {
-                    let destino = self.cache_dir.join("backup-capixaba.zip");
-                    let msg = match util::exportar_backup(&self.cache_dir, &destino) {
-                        Ok(n) => format!("Backup exportado ({n} arquivos): {}", destino.display()),
-                        Err(e) => format!("Backup falhou: {e}"),
-                    };
-                    if self.sessao.is_some() { self.avisar(msg); } else { self.mensagem = msg; }
+                    #[cfg(not(target_os = "android"))]
+                    let destino = rfd::FileDialog::new()
+                        .set_title("Exportar backup")
+                        .set_file_name("backup-retronox.zip")
+                        .add_filter("ZIP", &["zip"])
+                        .save_file();
+                    #[cfg(target_os = "android")]
+                    let destino = Some(self.cache_dir.join("backup-capixaba.zip"));
+                    if let Some(destino) = destino {
+                        let msg = match util::exportar_backup(&self.cache_dir, &destino) {
+                            Ok(n) => format!("Backup exportado ({n} arquivos): {}", destino.display()),
+                            Err(e) => format!("Backup falhou: {e}"),
+                        };
+                        if self.sessao.is_some() { self.avisar(msg); } else { self.mensagem = msg; }
+                    }
+                }
+                Acao::ImportarBackup => {
+                    #[cfg(not(target_os = "android"))]
+                    let origem = rfd::FileDialog::new()
+                        .set_title("Importar backup")
+                        .add_filter("ZIP", &["zip"])
+                        .pick_file();
+                    #[cfg(target_os = "android")]
+                    let origem = Some(self.cache_dir.join("backup-capixaba.zip"));
+                    if let Some(origem) = origem {
+                        let msg = match util::importar_backup(&origem, &self.cache_dir) {
+                            Ok(n) => {
+                                if let Some(cfg) = crate::ajustes::Ajustes::carregar(&self.caminho_cfg_global()) {
+                                    self.cfg_global = cfg;
+                                }
+                                self.layouts = crate::controles::carregar_layouts(&self.cache_dir);
+                                self.teclas = crate::controles::carregar_teclas(&self.cache_dir);
+                                format!("Backup restaurado ({n} arquivos)")
+                            }
+                            Err(e) => format!("Importação falhou: {e}"),
+                        };
+                        if self.sessao.is_some() { self.avisar(msg); } else { self.mensagem = msg; }
+                    }
                 }
                 #[cfg(not(target_os="android"))]
                 Acao::RemapearTecla(i) => { self.remapeando = Some(i); }

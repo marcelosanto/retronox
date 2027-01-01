@@ -32,6 +32,23 @@ pub(crate) struct BuscaCapa {
     pub(crate) rx: Option<Receiver<Result<Vec<(CoverCandidate, Option<Vec<u8>>)>, String>>>,
 }
 
+pub(crate) fn detectar_sistema_nome(nome: &str) -> &'static str {
+    let lower = nome.to_ascii_lowercase();
+    let base = lower
+        .strip_suffix(".zip")
+        .or_else(|| lower.strip_suffix(".7z"))
+        .unwrap_or(&lower);
+    if base.ends_with(".gba") {
+        "GBA"
+    } else if base.ends_with(".gbc") {
+        "GBC"
+    } else if base.ends_with(".gb") {
+        "GB"
+    } else {
+        "ROM"
+    }
+}
+
 pub(crate) fn listar_roms(dir: &Path) -> Vec<RomInfo> {
     let mut out = Vec::new();
     let mut pilha = vec![dir.to_path_buf()];
@@ -61,12 +78,7 @@ pub(crate) fn listar_roms(dir: &Path) -> Vec<RomInfo> {
             let nome = capixaba_frontend::covers::clean_title(
                 &path.file_name().unwrap_or_default().to_string_lossy(),
             );
-            let sistema = match ext.as_str() {
-                "gba" => "GBA",
-                "gbc" => "GBC",
-                "gb" => "GB",
-                _ => "ROM",
-            };
+            let sistema = detectar_sistema_nome(&path.file_name().unwrap_or_default().to_string_lossy());
             out.push(RomInfo {
                 capa: None,
                 nome: if nome.is_empty() {
@@ -107,12 +119,7 @@ pub(crate) fn listar_roms_saf(tree_uri: &str) -> Result<Vec<RomInfo>, String> {
             continue;
         }
         let nome = capixaba_frontend::covers::clean_title(&item.nome);
-        let sistema = match ext.as_str() {
-            "gba" => "GBA",
-            "gbc" => "GBC",
-            "gb" => "GB",
-            _ => "ROM",
-        };
+        let sistema = detectar_sistema_nome(&item.nome);
         out.push(RomInfo {
             nome: if nome.is_empty() {
                 item.nome.rsplit_once('.').map(|(s, _)| s.to_string()).unwrap_or_else(|| item.nome.clone())

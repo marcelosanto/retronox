@@ -287,6 +287,20 @@ impl App {
             input.start |= i.key_down(teclas[8]);
             input.select |= i.key_down(teclas[9]) || i.modifiers.shift;
         });
+        #[cfg(target_os = "android")]
+        {
+            let pad = crate::saf::ler_controle();
+            input.up |= pad & (1 << 0) != 0;
+            input.down |= pad & (1 << 1) != 0;
+            input.left |= pad & (1 << 2) != 0;
+            input.right |= pad & (1 << 3) != 0;
+            input.a |= pad & (1 << 4) != 0;
+            input.b |= pad & (1 << 5) != 0;
+            input.l |= pad & (1 << 6) != 0;
+            input.r |= pad & (1 << 7) != 0;
+            input.start |= pad & (1 << 8) != 0;
+            input.select |= pad & (1 << 9) != 0;
+        }
         #[cfg(not(target_os = "android"))]
         {
             let pad = self.controle.ler();

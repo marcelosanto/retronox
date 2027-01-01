@@ -153,6 +153,19 @@ mod imp {
             Ok(())
         });
     }
+    pub fn ler_controle() -> u32 {
+        com_env(|env, activity| {
+            let retorno = env
+                .call_method(activity, jni_str!("lerControle"), jni_sig!("()I"), &[])
+                .map_err(|e| {
+                    let _ = env.exception_clear();
+                    e.to_string()
+                })?;
+            let val = retorno.i().map_err(|e| e.to_string())?;
+            Ok(val as u32)
+        })
+        .unwrap_or(0)
+    }
     pub fn fechar_app() -> Result<(), String> {
         com_env(|env, activity| {
             env.call_method(
@@ -363,7 +376,7 @@ mod imp {
 }
 
 #[cfg(target_os = "android")]
-pub use imp::{abrir_seletor, registrar};
+pub use imp::{abrir_seletor, ler_controle, registrar};
 pub use imp::{apagar, criar, escrever, fechar_app, ler, ler_limitado, listar, listar_filhos, uri_documento, vibrar};
 
 #[cfg(any(target_os = "android", test))]

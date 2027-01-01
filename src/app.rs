@@ -312,6 +312,10 @@ impl App {
         if !base {
             return false;
         }
+        #[cfg(target_os = "android")]
+        if saf::ler_controle() & (1 << 16) != 0 {
+            return false;
+        }
         #[cfg(not(target_os = "android"))]
         if self.controle.conectado() {
             return false;
@@ -1624,5 +1628,15 @@ mod tests {
         let app = app.com_touch(true);
         assert_eq!(app.mostrar_touch(), !app.controle.conectado());
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn detecta_sistema_em_roms_compactadas() {
+        use crate::biblioteca::detectar_sistema_nome;
+        assert_eq!(detectar_sistema_nome("Pokemon.gba"), "GBA");
+        assert_eq!(detectar_sistema_nome("Pokemon.gba.zip"), "GBA");
+        assert_eq!(detectar_sistema_nome("Zelda.gbc.7z"), "GBC");
+        assert_eq!(detectar_sistema_nome("Tetris.GB.ZIP"), "GB");
+        assert_eq!(detectar_sistema_nome("Desconhecido.zip"), "ROM");
     }
 }

@@ -176,6 +176,79 @@ pub fn exportar_backup(cache: &Path, destino: &Path) -> Result<usize, String> {
     Ok(arquivos.len())
 }
 
+/// Restaura backup .zip (método store) para dentro do `cache`,
+/// validando caminhos contra zip-slip e ignorando arquivos `.sav`.
+pub fn importar_backup(origem: &Path, cache: &Path) -> Result<usize, String> {
+    fn u16_le(b: &[u8], i: usize) -> Option<u16> {
+        b.get(i..i + 2).map(|s| u16::from_le_bytes([s[0], s[1]]))
+    }
+    fn u32_le(b: &[u8], i: usize) -> Option<u32> {
+        b.get(i..i + 4).map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
+    }
+    let zip = std::fs::read(origem).map_err(|e| format!("não li o backup: {e}"))?;
+    let eocd = (0..=zip.len().saturating_sub(22))
+        .rev()
+        .find(|&i| zip.get(i..i + 4) == Some(&0x0605_4b50u32.to_le_bytes()))
+        .ok_or("arquivo não parece um ZIP válido")?;
+    let total = u16_le(&zip, eocd + 10).ok_or("cabeçalho ZIP truncado")? as usize;
+    let cd_size = u32_le(&zip, eocd + 12).ok_or("cabeçalho ZIP truncado")? as usize;
+    let cd_off = u32_le(&zip, eocd + 16).ok_or("cabeçalho ZIP truncado")? as usize;
+    if cd_off.checked_add(cd_size).is_none_or(|fim| fim > zip.len()) {
+        return Err("diretório central do ZIP inválido".into());
+    }
+    let mut pos = cd_off;
+    let mut restaurados = 0usize;
+    for _ in 0..total {
+        if zip.get(pos..pos + 4) != Some(&0x0201_4b50u32.to_le_bytes()) {
+            return Err("entrada inválida no ZIP".into());
+        }
+        let metodo = u16_le(&zip, pos + 10).ok_or("entrada truncada")?;
+        let tam_comp = u32_le(&zip, pos + 20).ok_or("entrada truncada")? as usize;
+        let tam_orig = u32_le(&zip, pos + 24).ok_or("entrada truncada")? as usize;
+        let n_len = u16_le(&zip, pos + 28).ok_or("entrada truncada")? as usize;
+        let ex_len = u16_le(&zip, pos + 30).ok_or("entrada truncada")? as usize;
+        let cm_len = u16_le(&zip, pos + 32).ok_or("entrada truncada")? as usize;
+        let loc_off = u32_le(&zip, pos + 42).ok_or("entrada truncada")? as usize;
+        let nome_bytes = zip.get(pos + 46..pos + 46 + n_len).ok_or("nome truncado")?;
+        let nome = std::str::from_utf8(nome_bytes).map_err(|_| "nome inválido no ZIP")?;
+        pos += 46 + n_len + ex_len + cm_len;
+        if nome.ends_with('/') {
+            continue;
+        }
+        if nome.is_empty()
+            || nome.starts_with('/')
+            || nome.contains('\\')
+            || nome.contains('\0')
+            || nome.contains(':')
+            || nome.split('/').any(|c| c.is_empty() || c == "." || c == "..")
+        {
+            return Err(format!("caminho inseguro no backup: {nome}"));
+        }
+        if nome.ends_with(".sav") || nome.contains(".sav.") {
+            continue;
+        }
+        if metodo != 0 || tam_comp != tam_orig {
+            return Err(format!("backup usa compressão não suportada em {nome}"));
+        }
+        if zip.get(loc_off..loc_off + 4) != Some(&0x0403_4b50u32.to_le_bytes()) {
+            return Err("cabeçalho local inválido no ZIP".into());
+        }
+        let loc_n = u16_le(&zip, loc_off + 26).ok_or("cabeçalho local truncado")? as usize;
+        let loc_ex = u16_le(&zip, loc_off + 28).ok_or("cabeçalho local truncado")? as usize;
+        let dados_ini = loc_off + 30 + loc_n + loc_ex;
+        let dados = zip
+            .get(dados_ini..dados_ini + tam_orig)
+            .ok_or("dados truncados no ZIP")?;
+        let destino = cache.join(nome);
+        if let Some(pai) = destino.parent() {
+            std::fs::create_dir_all(pai).map_err(|e| e.to_string())?;
+        }
+        capixaba_frontend::write_atomic(&destino, dados).map_err(|e| e.to_string())?;
+        restaurados += 1;
+    }
+    Ok(restaurados)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -198,5 +271,25 @@ mod tests {
         let texto = formatar_data_hora(1_797_724_800);
         assert_eq!(texto.len(), "20/12/2026 às 00:00".len(), "{texto}");
         assert!(texto.contains("/2026 às "), "{texto}");
+    }
+
+    #[test]
+    fn backup_exporta_e_importa_com_seguranca() {
+        let base = std::env::temp_dir().join(format!("nox-backup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let origem = base.join("orig");
+        let destino = base.join("dest");
+        std::fs::create_dir_all(origem.join("sub")).unwrap();
+        std::fs::write(origem.join("configuracoes.txt"), b"tema=escuro\n").unwrap();
+        std::fs::write(origem.join("sub/estado.txt"), b"dados").unwrap();
+        let zip = base.join("backup.zip");
+        assert_eq!(exportar_backup(&origem, &zip).unwrap(), 2);
+        assert_eq!(importar_backup(&zip, &destino).unwrap(), 2);
+        assert_eq!(
+            std::fs::read(destino.join("configuracoes.txt")).unwrap(),
+            b"tema=escuro\n"
+        );
+        assert_eq!(std::fs::read(destino.join("sub/estado.txt")).unwrap(), b"dados");
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

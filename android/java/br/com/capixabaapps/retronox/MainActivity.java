@@ -9,8 +9,13 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
+import android.os.VibratorManager;
 import android.content.Context;
+import android.hardware.input.InputManager;
 import android.provider.DocumentsContract;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 
@@ -49,6 +54,10 @@ public class MainActivity extends NativeActivity {
 
     /** Callback do voltar (API 33+); guardado pra não sumir. */
     private OnBackInvokedCallback voltarCallback;
+
+    /** Bitmask dos botões/eixos de controle físico (bits 0..9). */
+    private volatile int botoesControle = 0;
+    private volatile int eixosControle = 0;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -111,14 +120,109 @@ public class MainActivity extends NativeActivity {
     }
 
     /** Vibração tátil curta nos botões (Rust chama via JNI). */
+    @SuppressWarnings("deprecation")
     public void vibrar(long ms) {
         try {
-            Vibrator v = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+            Vibrator v = null;
+            if (Build.VERSION.SDK_INT >= 31) {
+                VibratorManager vm = (VibratorManager) getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+                if (vm != null) {
+                    v = vm.getDefaultVibrator();
+                }
+            } else {
+                v = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+            }
             if (v != null && v.hasVibrator()) {
                 v.vibrate(VibrationEffect.createOneShot(Math.max(1, ms),
                         VibrationEffect.DEFAULT_AMPLITUDE));
             }
         } catch (Exception ignored) {}
+    }
+
+    private static boolean ehControle(int source) {
+        return (source & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+                || (source & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK;
+    }
+
+    private static int bitTeclaControle(int keyCode) {
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_DPAD_UP: return 1 << 0;
+            case KeyEvent.KEYCODE_DPAD_DOWN: return 1 << 1;
+            case KeyEvent.KEYCODE_DPAD_LEFT: return 1 << 2;
+            case KeyEvent.KEYCODE_DPAD_RIGHT: return 1 << 3;
+            case KeyEvent.KEYCODE_BUTTON_A:
+            case KeyEvent.KEYCODE_BUTTON_X: return 1 << 4;
+            case KeyEvent.KEYCODE_BUTTON_B:
+            case KeyEvent.KEYCODE_BUTTON_Y: return 1 << 5;
+            case KeyEvent.KEYCODE_BUTTON_L1:
+            case KeyEvent.KEYCODE_BUTTON_L2: return 1 << 6;
+            case KeyEvent.KEYCODE_BUTTON_R1:
+            case KeyEvent.KEYCODE_BUTTON_R2: return 1 << 7;
+            case KeyEvent.KEYCODE_BUTTON_START: return 1 << 8;
+            case KeyEvent.KEYCODE_BUTTON_SELECT: return 1 << 9;
+            default: return 0;
+        }
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (ehControle(event.getSource()) || (event.getSource() & InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD) {
+            int bit = bitTeclaControle(event.getKeyCode());
+            if (bit != 0) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                    botoesControle |= bit;
+                } else if (event.getAction() == KeyEvent.ACTION_UP) {
+                    botoesControle &= ~bit;
+                }
+                return true;
+            }
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        if (ehControle(event.getSource()) && event.getAction() == MotionEvent.ACTION_MOVE) {
+            float x = event.getAxisValue(MotionEvent.AXIS_X);
+            float y = event.getAxisValue(MotionEvent.AXIS_Y);
+            float hx = event.getAxisValue(MotionEvent.AXIS_HAT_X);
+            float hy = event.getAxisValue(MotionEvent.AXIS_HAT_Y);
+            float l2 = Math.max(event.getAxisValue(MotionEvent.AXIS_LTRIGGER),
+                    event.getAxisValue(MotionEvent.AXIS_BRAKE));
+            float r2 = Math.max(event.getAxisValue(MotionEvent.AXIS_RTRIGGER),
+                    event.getAxisValue(MotionEvent.AXIS_GAS));
+            int eixos = 0;
+            if (y < -0.35f || hy < -0.5f) eixos |= 1 << 0;
+            if (y > 0.35f || hy > 0.5f) eixos |= 1 << 1;
+            if (x < -0.35f || hx < -0.5f) eixos |= 1 << 2;
+            if (x > 0.35f || hx > 0.5f) eixos |= 1 << 3;
+            if (l2 > 0.5f) eixos |= 1 << 6;
+            if (r2 > 0.5f) eixos |= 1 << 7;
+            eixosControle = eixos;
+            return true;
+        }
+        return super.dispatchGenericMotionEvent(event);
+    }
+
+    /**
+     * Devolve bitmask do controle físico (bits 0..9) + bit 16
+     * indicando se há ao menos um gamepad/joystick conectado.
+     */
+    public int lerControle() {
+        int mask = (botoesControle | eixosControle) & 0x3FF;
+        try {
+            InputManager im = (InputManager) getSystemService(Context.INPUT_SERVICE);
+            if (im != null) {
+                for (int id : im.getInputDeviceIds()) {
+                    InputDevice dev = im.getInputDevice(id);
+                    if (dev != null && ehControle(dev.getSources())) {
+                        mask |= 1 << 16;
+                        break;
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+        return mask;
     }
 
     /** Fecha o app de verdade (Rust chama na home). */
