@@ -25,9 +25,9 @@ falhar, confira os nomes e execute novamente antes de enviar a tag.
 Depois de enviar o commit do app, use a tag correspondente.
 
 ```sh
-sh scripts/verificar-versao.sh v0.20.6 &&
-git tag v0.20.6 &&
-git push origin v0.20.6
+sh scripts/verificar-versao.sh v0.21.1 &&
+git tag v0.21.1 &&
+git push origin v0.21.1
 ```
 
 A tag do core é independente e publica o pacote R36S. No RetroNox,
@@ -38,6 +38,6 @@ sem substituir os que já estão na release. Use o arquivo .aab na Play Console.
 ## Completar o Android de uma release existente
 
 Em Actions → Release RetroNox → Run workflow, selecione a branch main
-com o workflow corrigido e informe a tag original, por exemplo `v0.20.6`.
+com o workflow corrigido e informe a tag original, por exemplo `v0.21.1`.
 O job manual compila somente Android com o código da tag e a revisão do
 core registrada nela. O job de publicação acrescenta os pacotes ausentes.

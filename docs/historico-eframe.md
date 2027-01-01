@@ -122,8 +122,9 @@ scripts do RetroNox. Consulte [Distribuição](distribuicao.md).
   pelo core (`configure_cheats`), ligar/desligar persistindo
   por jogo (`.cheats-on` ao lado da ROM local; cache no
   SAF), adicionar código manual pela tela, backup
-  `.sav.antes-cheat` antes do primeiro cheat ligado. O
-  banco de cheats não vem embutido no APK ainda.
+  `.sav.antes-cheat` antes do primeiro cheat ligado. No APK
+  Android, o banco de cheats já é embutido em tempo de
+  compilação (`build.rs` + `src/banco_android.rs`).
 - **Rewind**: anel de savestates em memória (captura a cada
   15/30/60 quadros, teto 24 MB/240 estados igual ao SDL),
   segurar o botão no menu ou Backspace no PC; preserva a

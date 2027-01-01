@@ -34,7 +34,8 @@ mod imp {
     static ESTADO: Mutex<Option<(usize, usize)>> = Mutex::new(None);
 
     pub fn registrar(vm: *mut std::ffi::c_void, activity: *mut std::ffi::c_void) {
-        *ESTADO.lock().unwrap() = Some((vm as usize, activity as usize));
+        *ESTADO.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some((vm as usize, activity as usize));
     }
 
     fn com_env<T>(
@@ -42,7 +43,7 @@ mod imp {
     ) -> Result<T, String> {
         let (vm_ptr, act_ptr) = ESTADO
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .ok_or("SAF indisponível: Activity não registrada")?;
         // SAFETY: ponteiros vêm do AndroidApp (vm_as_ptr /
         // activity_as_ptr) e valem enquanto o app roda.

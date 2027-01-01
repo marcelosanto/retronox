@@ -38,6 +38,15 @@ jobs:
             - name: Testes do app
               working-directory: retronox
               run: cargo test --locked --all-targets
+            - name: Clippy desktop
+              working-directory: retronox
+              run: cargo clippy --locked --all-targets
+            - name: Verificar compilação Android (check)
+              working-directory: retronox
+              run: |
+                rustup target add aarch64-linux-android
+                sh ../capixaba-emu/scripts/gerar-banco-cheats.sh
+                cargo check --locked --lib --target aarch64-linux-android
             - name: Compilar executável desktop
               working-directory: retronox
               shell: bash

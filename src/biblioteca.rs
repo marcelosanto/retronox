@@ -581,10 +581,11 @@ impl App {
                 }
             });
         if let Some(i) = escolhida {
-            let (rom, cand, bytes) = {
-                let busca = self.busca_capa.as_ref().unwrap();
+            let Some((rom, cand, bytes)) = self.busca_capa.as_ref().map(|busca| {
                 let r = &busca.resultados[i];
                 (busca.rom.clone(), r.cand.clone(), r.bytes.clone())
+            }) else {
+                return;
             };
             match bytes {
                 Some(bytes) => {

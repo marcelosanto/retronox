@@ -487,23 +487,6 @@ public class MainActivity extends NativeActivity {
         }
     }
 
-    /** Renomeia documento; devolve a nova URI. */
-    public String renomearDocumento(String docUri, String novoNome) {
-        ultimoErro = "";
-        try {
-            Uri novo = DocumentsContract.renameDocument(
-                    getContentResolver(), Uri.parse(docUri), novoNome);
-            if (novo == null) {
-                ultimoErro = "o Android não renomeou pra " + novoNome;
-                return "ERRO: " + ultimoErro;
-            }
-            return novo.toString();
-        } catch (Exception e) {
-            ultimoErro = "não consegui renomear: " + e.getMessage();
-            return "ERRO: " + ultimoErro;
-        }
-    }
-
     public boolean apagarDocumento(String docUri) {
         ultimoErro = "";
         try {

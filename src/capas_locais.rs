@@ -119,7 +119,7 @@ impl Locais {
             .map(|(f, _)| f.clone())
             .collect();
         for f in feitas {
-            let h = self.lendo.remove(&f).unwrap();
+            let Some(h) = self.lendo.remove(&f) else { continue };
             if let Ok(Some(img)) = h.join() {
                 self.prontas.insert(
                     f,

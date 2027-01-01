@@ -391,14 +391,16 @@ impl App {
     #[cfg(not(target_os = "android"))]
     pub(crate) fn verificar_pasta_desktop(&mut self) {
         if self.seletor_desktop.as_ref().is_some_and(|t| t.is_finished()) {
-            match self.seletor_desktop.take().unwrap().join() {
-                Ok(Some(pasta)) => {
-                    if let Err(e) = self.usar_pasta_local(pasta) {
-                        self.mensagem = e;
+            if let Some(handle) = self.seletor_desktop.take() {
+                match handle.join() {
+                    Ok(Some(pasta)) => {
+                        if let Err(e) = self.usar_pasta_local(pasta) {
+                            self.mensagem = e;
+                        }
                     }
+                    Ok(None) => {} // Cancelamento preserva a biblioteca.
+                    Err(_) => self.mensagem = "Falha ao abrir o seletor de pastas.".into(),
                 }
-                Ok(None) => {} // Cancelamento preserva a biblioteca.
-                Err(_) => self.mensagem = "Falha ao abrir o seletor de pastas.".into(),
             }
         }
     }
@@ -473,7 +475,7 @@ impl App {
     }
 
     pub(crate) fn gerenciador_capas(&mut self) -> &mut CoverManager {
-        if self.covers.is_none() {
+        self.covers.get_or_insert_with(|| {
             // Fetcher próprio (ureq + rustls, TLS puro em Rust):
             // NativeActivity não tem Java pra HTTPS do sistema.
             // O Agent é construído uma vez para reutilizar pool/TLS.
@@ -504,12 +506,8 @@ impl App {
                     .read_to_vec()
                     .ok()
             });
-            self.covers = Some(CoverManager::with_fetcher(
-                self.cache_dir.join("capas"),
-                fetch,
-            ));
-        }
-        self.covers.as_mut().unwrap()
+            CoverManager::with_fetcher(self.cache_dir.join("capas"), fetch)
+        })
     }
 
     pub(crate) fn caminho_cfg_global(&self) -> PathBuf {
@@ -769,11 +767,11 @@ impl App {
     }
 
     pub(crate) fn recarregar_slots(&mut self) {
-        let Some(rom) = self.rom_info_da_sessao() else {
+        let (Some(rom), Some(s)) = (self.rom_info_da_sessao(), self.sessao.as_ref()) else {
             self.slots.clear();
             return;
         };
-        let chave = self.sessao.as_ref().unwrap().chave.clone();
+        let chave = s.chave.clone();
         self.slots = (1..=8u8)
             .map(|slot| {
                 let caminho = caminho_estado(&self.cache_dir, &rom, &chave, slot);
@@ -797,8 +795,10 @@ impl App {
     /// Salva o estado no slot (com miniatura PNG). Nunca toca
     /// no .sav além da gravação normal protegida.
     pub(crate) fn salvar_estado(&mut self, slot: u8) {
-        let Some(rom) = self.rom_info_da_sessao() else { return };
-        let chave = self.sessao.as_ref().unwrap().chave.clone();
+        let (Some(rom), Some(s)) = (self.rom_info_da_sessao(), self.sessao.as_ref()) else {
+            return;
+        };
+        let chave = s.chave.clone();
         let caminho = caminho_estado(&self.cache_dir, &rom, &chave, slot);
         let miniatura = caminho_miniatura(&self.cache_dir, &rom, &chave, slot);
         let Some(s) = self.sessao.as_mut() else { return };
@@ -833,12 +833,14 @@ impl App {
     /// (o .sav não reverte). Estado de outra ROM/corrompido é
     /// recusado pelo core e nada muda.
     pub(crate) fn carregar_estado(&mut self, slot: u8) {
-        let Some(rom) = self.rom_info_da_sessao() else { return };
-        if self.sessao.as_ref().map(|s| s.hardcore).unwrap_or(false) {
+        let (Some(rom), Some(s)) = (self.rom_info_da_sessao(), self.sessao.as_ref()) else {
+            return;
+        };
+        if s.hardcore {
             self.avisar("Hardcore: carregar estado bloqueado");
             return;
         }
-        let chave = self.sessao.as_ref().unwrap().chave.clone();
+        let chave = s.chave.clone();
         let caminho = caminho_estado(&self.cache_dir, &rom, &chave, slot);
         let dados = match std::fs::read(&caminho) {
             Ok(d) => d,
@@ -868,8 +870,10 @@ impl App {
     }
 
     pub(crate) fn apagar_estado(&mut self, slot: u8) {
-        let Some(rom) = self.rom_info_da_sessao() else { return };
-        let chave = self.sessao.as_ref().unwrap().chave.clone();
+        let (Some(rom), Some(s)) = (self.rom_info_da_sessao(), self.sessao.as_ref()) else {
+            return;
+        };
+        let chave = s.chave.clone();
         let _ = std::fs::remove_file(caminho_estado(&self.cache_dir, &rom, &chave, slot));
         let _ = std::fs::remove_file(caminho_miniatura(&self.cache_dir, &rom, &chave, slot));
         self.slot_texturas.remove(&slot);

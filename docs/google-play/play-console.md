@@ -21,7 +21,7 @@ Contato spacebr25@gmail.com. Categoria Todos os Outros Tipos de Aplicações. Se
 
 ## Teste interno • ainda não executado
 
-1. Obter o AAB assinado do [artefato retronox-play](https://github.com/marcelosanto/capixaba-emu/actions/runs/51401905474/artifacts/17692097654). Conferir pacote, versão 0.20.3 e código no Console. Selecionar a faixa interna e os testadores autorizados.
+1. Obter o AAB assinado da release atual (`v0.21.1` ou superior). Conferir pacote, versão e código no Console. Selecionar a faixa interna e os testadores autorizados.
 2. Em um Android arm64 compatível, usar uma conta inscrita pelo link de teste. Instalar pela Play Store em perfil limpo. Não remover uma instalação com progresso para testar.
 3. Registrar aparelho, Android, versão, origem e datas com `adb shell dumpsys package br.com.capixabaapps.retronox | grep -E 'versionCode=|versionName=|firstInstallTime|lastUpdateTime|installerPackageName'`. Conferir com.android.vending e a faixa no Console.
 4. Autorizar uma pasta, abrir uma ROM própria, marcar favorito, mudar um controle e gravar progresso no jogo e em um estado. Fechar e reabrir. Verificar os dois salvamentos separadamente.
@@ -29,7 +29,7 @@ Contato spacebr25@gmail.com. Categoria Todos os Outros Tipos de Aplicações. Se
 
 ## Distribuição desktop
 
-[Release v0.20.3](https://github.com/marcelosanto/capixaba-emu/releases/tag/v0.20.3). Em dist/retronox-0.20.3, execute `sha256sum -c SHA256SUMS`. No Linux x86_64, dê permissão de execução ao AppImage e abra-o. No Windows x64, extraia o ZIP inteiro e abra capixaba-emu.exe na pasta extraída. Valide o seletor nativo de pastas e a reabertura da biblioteca em cada sistema.
+Na release atual (`v0.21.1` ou superior), confira os hashes com `sha256sum -c` usando a seção SHA-256 das notas da release. No Linux x86_64, dê permissão de execução ao AppImage e abra-o. No Windows x64, extraia o ZIP inteiro e abra retronox.exe na pasta extraída. Valide o seletor nativo de pastas e a reabertura da biblioteca em cada sistema.
 
 ## Referências do Google Play
 

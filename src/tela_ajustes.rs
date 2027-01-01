@@ -871,7 +871,10 @@ impl App {
             }
         }
         (
-            self.previa_textura.as_ref().unwrap().id(),
+            self.previa_textura
+                .as_ref()
+                .map(|t| t.id())
+                .unwrap_or_default(),
             self.previa_overlay.as_ref().map(|t| t.id()),
             tela,
             format!("{rotulo_fonte}  •  {escala_nome}"),

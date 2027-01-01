@@ -292,4 +292,48 @@ mod tests {
         assert_eq!(std::fs::read(destino.join("sub/estado.txt")).unwrap(), b"dados");
         let _ = std::fs::remove_dir_all(&base);
     }
+
+    #[test]
+    fn backup_rejeita_zip_slip() {
+        let base = std::env::temp_dir().join(format!("nox-zipslip-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let nome = b"../fora.txt";
+        let dados = b"x";
+        let mut zip = Vec::new();
+        zip.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
+        zip.extend_from_slice(&20u16.to_le_bytes());
+        zip.extend_from_slice(&[0u8; 12]);
+        zip.extend_from_slice(&(dados.len() as u32).to_le_bytes());
+        zip.extend_from_slice(&(dados.len() as u32).to_le_bytes());
+        zip.extend_from_slice(&(nome.len() as u16).to_le_bytes());
+        zip.extend_from_slice(&0u16.to_le_bytes());
+        zip.extend_from_slice(nome);
+        zip.extend_from_slice(dados);
+        let cd_off = zip.len() as u32;
+        let mut cd = Vec::new();
+        cd.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
+        cd.extend_from_slice(&20u16.to_le_bytes());
+        cd.extend_from_slice(&20u16.to_le_bytes());
+        cd.extend_from_slice(&[0u8; 12]);
+        cd.extend_from_slice(&(dados.len() as u32).to_le_bytes());
+        cd.extend_from_slice(&(dados.len() as u32).to_le_bytes());
+        cd.extend_from_slice(&(nome.len() as u16).to_le_bytes());
+        cd.extend_from_slice(&[0u8; 12]);
+        cd.extend_from_slice(&0u32.to_le_bytes());
+        cd.extend_from_slice(nome);
+        zip.extend_from_slice(&cd);
+        zip.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
+        zip.extend_from_slice(&[0u8; 4]);
+        zip.extend_from_slice(&1u16.to_le_bytes());
+        zip.extend_from_slice(&1u16.to_le_bytes());
+        zip.extend_from_slice(&(cd.len() as u32).to_le_bytes());
+        zip.extend_from_slice(&cd_off.to_le_bytes());
+        zip.extend_from_slice(&0u16.to_le_bytes());
+        let caminho = base.join("mal.zip");
+        std::fs::write(&caminho, zip).unwrap();
+        let err = importar_backup(&caminho, &base.join("cache")).unwrap_err();
+        assert!(err.contains("inseguro"), "{err}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

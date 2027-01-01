@@ -364,7 +364,8 @@ impl App {
             s.fb_sujo = false;
             s.fb_chave = Some(chave_fb);
         }
-        let tex_id = s.textura.as_ref().unwrap().id();
+        let Some(tex) = s.textura.as_ref() else { return };
+        let tex_id = tex.id();
         let aviso = s.aviso.clone();
         let pausado = s.pausado;
 
