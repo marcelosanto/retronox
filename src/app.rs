@@ -3,7 +3,7 @@
 use crate::{saf, capas_locais, persistencia, util};
 use crate::sessao::{RomInfo, Sessao, chave_rom, nome_com_extensao, abrir_sessao, caminho_estado, caminho_miniatura, aplicar_cheats, gravar_save};
 use crate::controles::{Botao, Perfil, carregar_layouts, salvar_layouts, carregar_teclas, salvar_teclas};
-use crate::biblioteca::{BuscaCapa, listar_roms, listar_roms_saf};
+use crate::biblioteca::{BuscaCapa, PastaCache, listar_roms, listar_roms_saf};
 use crate::ajustes::{Ajustes, Escala, FiltroTextura, Moldura, SkinBotoes, Tema, TipoDirecional};
 use crate::tema::{pal, definir_paleta};
 use capixaba_emu::{make_system_arc, Input};
@@ -118,6 +118,7 @@ pub struct App {
     pub(crate) pasta_padrao: PathBuf,
     pub(crate) escolhendo_pasta: bool,
     pub(crate) pasta_atual: PathBuf,
+    pub(crate) pasta_cache: Option<PastaCache>,
     pub(crate) erro_pasta: String,
     /// Pasta concedida pelo seletor do Android (SAF): URI da
     /// árvore + nome amigável pra UI (nunca path cru).
@@ -125,6 +126,7 @@ pub struct App {
     pub(crate) pasta_saf: Option<(String, String)>,
     #[cfg(target_os = "android")]
     pub(crate) aguardando_saf: bool,
+    pub(crate) recarregando_saf: Option<std::thread::JoinHandle<(String, Result<Vec<RomInfo>, String>)>>,
     #[cfg(not(target_os = "android"))]
     pub(crate) seletor_desktop: Option<std::thread::JoinHandle<Option<PathBuf>>>,
     pub(crate) cache_dir: PathBuf,
@@ -238,11 +240,13 @@ impl App {
             pasta_padrao,
             escolhendo_pasta: false,
             pasta_atual,
+            pasta_cache: None,
             erro_pasta: String::new(),
             privacidade: false,
             pasta_saf,
             #[cfg(target_os = "android")]
             aguardando_saf: false,
+            recarregando_saf: None,
             #[cfg(not(target_os = "android"))]
             seletor_desktop: None,
             cache_dir,
@@ -318,21 +322,37 @@ impl App {
     pub(crate) fn recarregar(&mut self) {
         self.locais = Default::default();
         if let Some((uri, nome)) = self.pasta_saf.clone() {
-            match listar_roms_saf(&uri) {
-                Ok(roms) => {
-                    self.roms = roms;
-                    return;
-                }
-                Err(e) => {
-                    // Permissão revogada/pasta sumiu: avisa e cai
-                    // pra pasta do app sem apagar a escolha.
-                    self.mensagem = format!(
-                        "Não consegui ler a pasta \"{nome}\" ({e}). Mostrando a pasta do app."
-                    );
+            if self.recarregando_saf.is_none() {
+                self.recarregando_saf = Some(std::thread::spawn(move || {
+                    let res = listar_roms_saf(&uri);
+                    (nome, res)
+                }));
+            }
+            return;
+        }
+        self.roms = listar_roms(&self.roms_dir);
+    }
+
+    pub(crate) fn verificar_recarregamento_saf(&mut self) {
+        if self.recarregando_saf.as_ref().is_some_and(|t| t.is_finished()) {
+            if let Some(handle) = self.recarregando_saf.take() {
+                if let Ok((nome, res)) = handle.join() {
+                    match res {
+                        Ok(roms) => {
+                            self.roms = roms;
+                        }
+                        Err(e) => {
+                            // Permissão revogada/pasta sumiu: avisa e cai
+                            // pra pasta do app sem apagar a escolha.
+                            self.mensagem = format!(
+                                "Não consegui ler a pasta \"{nome}\" ({e}). Mostrando a pasta do app."
+                            );
+                            self.roms = listar_roms(&self.roms_dir);
+                        }
+                    }
                 }
             }
         }
-        self.roms = listar_roms(&self.roms_dir);
     }
 
     pub(crate) fn nome_pasta_atual(&self) -> String {
@@ -388,6 +408,7 @@ impl App {
         #[cfg(target_os = "android")]
         let _ = std::fs::remove_file(self.cache_dir.join("pasta-saf.txt"));
         self.pasta_atual = pasta.clone();
+        self.pasta_cache = None;
         self.roms_dir = pasta;
         self.texturas_capa.clear();
         self.capas_falhas.clear();
@@ -451,17 +472,18 @@ impl App {
         if self.covers.is_none() {
             // Fetcher próprio (ureq + rustls, TLS puro em Rust):
             // NativeActivity não tem Java pra HTTPS do sistema.
-            let fetch: capixaba_frontend::covers::Fetcher = Arc::new(|url: &str| {
-                let mut cfg = ureq::Agent::config_builder()
-                    .timeout_global(Some(Duration::from_secs(15)));
-                if let Ok(proxy) = std::env::var("https_proxy")
-                    .or_else(|_| std::env::var("HTTPS_PROXY"))
-                {
-                    if let Ok(p) = ureq::Proxy::new(&proxy) {
-                        cfg = cfg.proxy(Some(p));
-                    }
+            // O Agent é construído uma vez para reutilizar pool/TLS.
+            let mut cfg = ureq::Agent::config_builder()
+                .timeout_global(Some(Duration::from_secs(15)));
+            if let Ok(proxy) = std::env::var("https_proxy")
+                .or_else(|_| std::env::var("HTTPS_PROXY"))
+            {
+                if let Ok(p) = ureq::Proxy::new(&proxy) {
+                    cfg = cfg.proxy(Some(p));
                 }
-                let agente: ureq::Agent = cfg.build().into();
+            }
+            let agente: ureq::Agent = cfg.build().into();
+            let fetch: capixaba_frontend::covers::Fetcher = Arc::new(move |url: &str| {
                 let mut resp = match agente.get(url).call() {
                     Ok(r) => r,
                     Err(e) => {
@@ -607,6 +629,7 @@ impl App {
     pub fn abrir_seletor_pasta(&mut self) {
         self.escolhendo_pasta = true;
         self.pasta_atual = self.roms_dir.clone();
+        self.pasta_cache = None;
     }
 
     pub fn abrir_ajustes(&mut self) {
@@ -835,6 +858,7 @@ impl App {
         s.rewind_ring.clear();
         s.rewind_bytes = 0;
         s.rewind_desde = 0;
+        s.fb_sujo = true;
         self.painel_jogo = None;
         self.avisar(format!("Estado {slot} carregado"));
     }
@@ -904,7 +928,7 @@ impl App {
                     }
                     Some(saf_rom) => {
                         let nome = nome_com_extensao(&saf_rom.arquivo, "sav.antes-cheat");
-                        let existente = saf::listar(&saf_rom.tree_uri).ok().and_then(|itens| {
+                        let existente = saf::listar_filhos(&saf_rom.tree_uri, &saf_rom.parent_doc_id).ok().and_then(|itens| {
                             itens
                                 .iter()
                                 .find(|i| {
@@ -1040,6 +1064,7 @@ impl App {
         s.sys.run_frame();
         s.sys.discard_audio();
         s.ghost_prev.clear();
+        s.fb_sujo = true;
         true
     }
 
@@ -1062,6 +1087,7 @@ impl App {
         s.pausado = false;
         s.acumulado = Duration::ZERO;
         s.ultimo = Instant::now();
+        s.fb_sujo = true;
         self.painel_jogo = None;
         self.avisar("Jogo reiniciado");
     }
@@ -1200,9 +1226,37 @@ impl App {
         }
         #[cfg(target_os = "android")]
         self.verificar_resultado_saf();
+        self.verificar_recarregamento_saf();
         #[cfg(not(target_os = "android"))]
         self.verificar_pasta_desktop();
-        ctx.request_repaint();
+
+        // Repaint sob demanda: 60+ fps só com emulação ativa ou remapeamento;
+        // tarefas em background usam intervalo curto; ocioso economiza bateria.
+        let emulando = self.sessao.as_ref().is_some_and(|s| {
+            !s.pausado && !self.editando && self.painel_jogo.is_none() && !self.dialogo_sair
+        });
+        let bg_ativo = self.busca_capa.as_ref().is_some_and(|b| b.buscando)
+            || !self.capas_pedidas.is_empty()
+            || self.recarregando_saf.is_some();
+        #[cfg(target_os = "android")]
+        let bg_ativo = bg_ativo || self.aguardando_saf;
+        #[cfg(not(target_os = "android"))]
+        let bg_ativo = bg_ativo || self.seletor_desktop.is_some();
+        if emulando || self.remapeando.is_some() {
+            ctx.request_repaint();
+        } else if bg_ativo {
+            ctx.request_repaint_after(Duration::from_millis(50));
+        } else if self
+            .toast
+            .as_ref()
+            .is_some_and(|(_, t)| t.elapsed() < Duration::from_secs(4))
+        {
+            ctx.request_repaint_after(Duration::from_millis(200));
+        } else if cfg!(target_os = "android") {
+            ctx.request_repaint_after(Duration::from_millis(150));
+        } else {
+            ctx.request_repaint_after(Duration::from_millis(250));
+        }
         // Multitouch: acompanha cada dedo pelo id.
         ctx.input(|i| {
             for e in &i.events {

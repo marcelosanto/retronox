@@ -622,6 +622,7 @@ impl App {
                     self.painel_jogo = None;
                     self.escolhendo_pasta = true;
                     self.pasta_atual = self.roms_dir.clone();
+                    self.pasta_cache = None;
                     self.erro_pasta.clear();
                 }
                 Acao::EditarBotoes => {

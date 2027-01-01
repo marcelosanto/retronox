@@ -247,6 +247,9 @@ impl App {
                 }
             }
             // Rewind: captura a cada N quadros (anel em memória).
+            if passos > 0 {
+                s.fb_sujo = true;
+            }
             if cfg.rewind && !s.hardcore && passos > 0 {
                 s.rewind_desde += passos;
                 if s.rewind_desde >= u32::from(cfg.rewind_intervalo.max(1)) {
@@ -267,78 +270,99 @@ impl App {
         // Framebuffer -> textura: LUT de cor/paleta cinza,
         // ghosting e upscale 2x reusam o color.rs do core;
         // filtro nearest/bilinear vai nas opções da textura.
+        // Só reconstrói e envia pra GPU quando há quadro novo
+        // ou mudança nos parâmetros de vídeo.
         let (w, h) = (s.sys.width(), s.sys.height());
-        let params = cfg.color_params();
-        if params.active() {
-            if s.lut_params != Some(params) {
-                s.lut = Some(ColorLut::build(&params));
-                s.lut_params = Some(params);
-            }
-        } else {
-            s.lut = None;
-            s.lut_params = None;
-        }
-        let (tex_w, tex_h, pixels): (usize, usize, Vec<Color32>) = {
-            let precisa_scratch = s.lut.is_some()
-                || cfg.paleta_cinza
-                || cfg.ghosting > 0
-                || cfg.upscale != capixaba_frontend::color::UpscaleMode::Desligado;
-            if precisa_scratch {
-                s.fb_scratch.clear();
-                s.fb_scratch.extend(s.sys.framebuffer().iter().map(|&px| {
-                    let px = match &s.lut {
-                        Some(lut) => lut.map(px),
-                        None => px,
-                    };
-                    if cfg.paleta_cinza {
-                        let luma = (0.299 * f32::from((px >> 16) as u8)
-                            + 0.587 * f32::from((px >> 8) as u8)
-                            + 0.114 * f32::from(px as u8)) as u32;
-                        (luma << 16) | (luma << 8) | luma
-                    } else {
-                        px
-                    }
-                }));
-                if cfg.ghosting > 0 {
-                    let mut prev = std::mem::take(&mut s.ghost_prev);
-                    apply_ghosting(&mut s.fb_scratch, &mut prev, cfg.ghosting);
-                    s.ghost_prev = prev;
+        let chave_fb = (
+            w,
+            h,
+            cfg.filtro,
+            cfg.ghosting,
+            cfg.upscale,
+            cfg.perfil_cor,
+            cfg.saturacao,
+            cfg.brilho,
+            cfg.contraste,
+            cfg.gamma_x10,
+            cfg.paleta_cinza,
+        );
+        if s.fb_sujo || s.textura.is_none() || s.fb_chave != Some(chave_fb) {
+            let params = cfg.color_params();
+            if params.active() {
+                if s.lut_params != Some(params) {
+                    s.lut = Some(ColorLut::build(&params));
+                    s.lut_params = Some(params);
                 }
-                let (fonte, fw, fh): (&[u32], usize, usize) =
-                    if cfg.upscale != capixaba_frontend::color::UpscaleMode::Desligado {
-                        let mut dst = std::mem::take(&mut s.upscale_scratch);
-                        upscale2x(&s.fb_scratch, w, h, cfg.upscale, &mut dst);
-                        s.upscale_scratch = dst;
-                        (&s.upscale_scratch, w * 2, h * 2)
-                    } else {
-                        (&s.fb_scratch, w, h)
-                    };
-                let pixels = fonte
-                    .iter()
-                    .map(|&px| Color32::from_rgb((px >> 16) as u8, (px >> 8) as u8, px as u8))
-                    .collect();
-                (fw, fh, pixels)
             } else {
-                s.ghost_prev.clear();
-                let pixels = s
-                    .sys
-                    .framebuffer()
-                    .iter()
-                    .map(|&px| Color32::from_rgb((px >> 16) as u8, (px >> 8) as u8, px as u8))
-                    .collect();
-                (w, h, pixels)
+                s.lut = None;
+                s.lut_params = None;
             }
-        };
-        let opcoes_textura = match cfg.filtro {
-            FiltroTextura::Nearest => egui::TextureOptions::NEAREST,
-            FiltroTextura::Bilinear => egui::TextureOptions::LINEAR,
-        };
-        let imagem = egui::ColorImage::new([tex_w, tex_h], pixels);
-        match &mut s.textura {
-            Some(tex) => tex.set(imagem, opcoes_textura),
-            None => {
-                s.textura = Some(ui.ctx().load_texture("framebuffer", imagem, opcoes_textura));
+            let (tex_w, tex_h) = {
+                let precisa_scratch = s.lut.is_some()
+                    || cfg.paleta_cinza
+                    || cfg.ghosting > 0
+                    || cfg.upscale != capixaba_frontend::color::UpscaleMode::Desligado;
+                s.fb_pixels.clear();
+                if precisa_scratch {
+                    s.fb_scratch.clear();
+                    s.fb_scratch.extend(s.sys.framebuffer().iter().map(|&px| {
+                        let px = match &s.lut {
+                            Some(lut) => lut.map(px),
+                            None => px,
+                        };
+                        if cfg.paleta_cinza {
+                            let luma = (0.299 * f32::from((px >> 16) as u8)
+                                + 0.587 * f32::from((px >> 8) as u8)
+                                + 0.114 * f32::from(px as u8)) as u32;
+                            (luma << 16) | (luma << 8) | luma
+                        } else {
+                            px
+                        }
+                    }));
+                    if cfg.ghosting > 0 {
+                        let mut prev = std::mem::take(&mut s.ghost_prev);
+                        apply_ghosting(&mut s.fb_scratch, &mut prev, cfg.ghosting);
+                        s.ghost_prev = prev;
+                    }
+                    let (fonte, fw, fh): (&[u32], usize, usize) =
+                        if cfg.upscale != capixaba_frontend::color::UpscaleMode::Desligado {
+                            let mut dst = std::mem::take(&mut s.upscale_scratch);
+                            upscale2x(&s.fb_scratch, w, h, cfg.upscale, &mut dst);
+                            s.upscale_scratch = dst;
+                            (&s.upscale_scratch, w * 2, h * 2)
+                        } else {
+                            (&s.fb_scratch, w, h)
+                        };
+                    s.fb_pixels.extend(
+                        fonte
+                            .iter()
+                            .map(|&px| Color32::from_rgb((px >> 16) as u8, (px >> 8) as u8, px as u8)),
+                    );
+                    (fw, fh)
+                } else {
+                    s.ghost_prev.clear();
+                    s.fb_pixels.extend(
+                        s.sys
+                            .framebuffer()
+                            .iter()
+                            .map(|&px| Color32::from_rgb((px >> 16) as u8, (px >> 8) as u8, px as u8)),
+                    );
+                    (w, h)
+                }
+            };
+            let opcoes_textura = match cfg.filtro {
+                FiltroTextura::Nearest => egui::TextureOptions::NEAREST,
+                FiltroTextura::Bilinear => egui::TextureOptions::LINEAR,
+            };
+            let imagem = egui::ColorImage::new([tex_w, tex_h], s.fb_pixels.clone());
+            match &mut s.textura {
+                Some(tex) => tex.set(imagem, opcoes_textura),
+                None => {
+                    s.textura = Some(ui.ctx().load_texture("framebuffer", imagem, opcoes_textura));
+                }
             }
+            s.fb_sujo = false;
+            s.fb_chave = Some(chave_fb);
         }
         let tex_id = s.textura.as_ref().unwrap().id();
         let aviso = s.aviso.clone();

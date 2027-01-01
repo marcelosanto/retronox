@@ -9,6 +9,12 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 
+pub(crate) struct PastaCache {
+    pub(crate) dir: PathBuf,
+    pub(crate) qtd_roms: usize,
+    pub(crate) entradas: Vec<(String, PathBuf)>,
+}
+
 pub(crate) struct ResultadoCapa {
     pub(crate) cand: CoverCandidate,
     pub(crate) bytes: Option<Vec<u8>>,
@@ -201,7 +207,35 @@ impl App {
             texto_que_cabe(&p, &self.pasta_atual.display().to_string(),
                 FontId::proportional(13.0), area.width() - margem * 2.0),
             FontId::proportional(13.0), TURQUESA);
-        let qtd = listar_roms(&self.pasta_atual).len();
+        if self.pasta_cache.as_ref().is_none_or(|c| c.dir != self.pasta_atual) {
+            let qtd_roms = listar_roms(&self.pasta_atual).len();
+            let mut entradas: Vec<(String, PathBuf)> = Vec::new();
+            if let Some(pai) = self.pasta_atual.parent().filter(|p| p.starts_with(&self.pasta_padrao)) {
+                entradas.push((".. (voltar)".to_string(), pai.to_path_buf()));
+            }
+            let erro = match std::fs::read_dir(&self.pasta_atual) {
+                Ok(itens) => {
+                    let mut pastas: Vec<(String, PathBuf)> = itens
+                        .flatten()
+                        .filter(|i| i.path().is_dir())
+                        .map(|i| (i.file_name().to_string_lossy().into_owned(), i.path()))
+                        .collect();
+                    pastas.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
+                    entradas.extend(pastas);
+                    String::new()
+                }
+                Err(e) => format!(
+                    "Sem acesso a esta pasta ({e}). O Android pode bloquear fora da pasta do app."
+                ),
+            };
+            self.erro_pasta = erro;
+            self.pasta_cache = Some(PastaCache {
+                dir: self.pasta_atual.clone(),
+                qtd_roms,
+                entradas,
+            });
+        }
+        let qtd = self.pasta_cache.as_ref().map(|c| c.qtd_roms).unwrap_or(0);
         p.text(Pos2::new(area.left() + margem, area.top() + 90.0),
             Align2::LEFT_CENTER,
             format!("{qtd} ROM(s) nesta pasta e subpastas"),
@@ -244,27 +278,11 @@ impl App {
         }
         let topo = area.top() + 230.0;
         let rodape = area.bottom() - 76.0;
-        let mut entradas: Vec<(String, PathBuf)> = Vec::new();
-        if let Some(pai) = self.pasta_atual.parent().filter(|p| p.starts_with(&self.pasta_padrao)) {
-            entradas.push((".. (voltar)".to_string(), pai.to_path_buf()));
-        }
-        match std::fs::read_dir(&self.pasta_atual) {
-            Ok(itens) => {
-                self.erro_pasta.clear();
-                let mut pastas: Vec<(String, PathBuf)> = itens
-                    .flatten()
-                    .filter(|i| i.path().is_dir())
-                    .map(|i| (i.file_name().to_string_lossy().into_owned(), i.path()))
-                    .collect();
-                pastas.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
-                entradas.extend(pastas);
-            }
-            Err(e) => {
-                self.erro_pasta = format!(
-                    "Sem acesso a esta pasta ({e}). O Android pode bloquear fora da pasta do app."
-                );
-            }
-        }
+        let entradas = self
+            .pasta_cache
+            .as_ref()
+            .map(|c| c.entradas.as_slice())
+            .unwrap_or(&[]);
         ui.add_space(topo - area.top());
         egui::ScrollArea::vertical()
             .max_height(rodape - topo)

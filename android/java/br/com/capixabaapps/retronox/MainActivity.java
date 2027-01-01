@@ -264,6 +264,50 @@ public class MainActivity extends NativeActivity {
         }
     }
 
+    /** Lista apenas os filhos diretos de uma pasta (sem recursão). */
+    public String listarFilhos(String treeUri, String parentDocId) {
+        ultimoErro = "";
+        try {
+            Uri tree = Uri.parse(treeUri);
+            StringBuilder sb = new StringBuilder();
+            ContentResolver resolver = getContentResolver();
+            String[] colunas = {
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    DocumentsContract.Document.COLUMN_MIME_TYPE,
+                    DocumentsContract.Document.COLUMN_SIZE,
+            };
+            Uri filhos = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentDocId);
+            try (Cursor c = resolver.query(filhos, colunas, null, null, null)) {
+                if (c != null) {
+                    int total = 0;
+                    while (c.moveToNext() && total < MAX_ITENS) {
+                        String docId = c.getString(0);
+                        String nome = c.getString(1);
+                        String mime = c.getString(2);
+                        long tamanho = c.isNull(3) ? -1 : c.getLong(3);
+                        if (docId == null || nome == null) {
+                            continue;
+                        }
+                        sb.append(docId.replace('\t', ' ').replace('\n', ' '))
+                                .append('\t')
+                                .append(nome.replace('\t', ' ').replace('\n', ' '))
+                                .append('\t')
+                                .append(mime == null ? "" : mime)
+                                .append('\t').append(tamanho)
+                                .append('\t').append(parentDocId)
+                                .append('\n');
+                        total++;
+                    }
+                }
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            ultimoErro = "não consegui listar a pasta concedida: " + e.getMessage();
+            return "ERRO: " + ultimoErro;
+        }
+    }
+
     /** URI de documento dentro da árvore (pro Rust guardar). */
     public String uriDocumento(String treeUri, String docId) {
         try {

@@ -175,6 +175,19 @@ mod imp {
             jni_sig!("(Ljava/lang/String;)Ljava/lang/String;"),
             &[tree_uri],
         )?;
+        Ok(parse_itens_saf(&texto))
+    }
+
+    pub fn listar_filhos(tree_uri: &str, parent_doc_id: &str) -> Result<Vec<ItemSaf>, String> {
+        let texto = chamar_string(
+            jni_str!("listarFilhos"),
+            jni_sig!("(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"),
+            &[tree_uri, parent_doc_id],
+        )?;
+        Ok(parse_itens_saf(&texto))
+    }
+
+    fn parse_itens_saf(texto: &str) -> Vec<ItemSaf> {
         let mut itens = Vec::new();
         for linha in texto.lines() {
             let mut campos = linha.split('\t');
@@ -195,7 +208,7 @@ mod imp {
                 parent_doc_id: pai.to_string(),
             });
         }
-        Ok(itens)
+        itens
     }
 
     pub fn uri_documento(tree_uri: &str, doc_id: &str) -> Result<String, String> {
@@ -326,6 +339,9 @@ mod imp {
     pub fn listar(_tree_uri: &str) -> Result<Vec<ItemSaf>, String> {
         indisponivel()
     }
+    pub fn listar_filhos(_tree_uri: &str, _parent_doc_id: &str) -> Result<Vec<ItemSaf>, String> {
+        indisponivel()
+    }
     pub fn uri_documento(_tree_uri: &str, _doc_id: &str) -> Result<String, String> {
         indisponivel()
     }
@@ -348,7 +364,7 @@ mod imp {
 
 #[cfg(target_os = "android")]
 pub use imp::{abrir_seletor, registrar};
-pub use imp::{apagar, criar, escrever, fechar_app, ler, ler_limitado, listar, uri_documento, vibrar};
+pub use imp::{apagar, criar, escrever, fechar_app, ler, ler_limitado, listar, listar_filhos, uri_documento, vibrar};
 
 #[cfg(any(target_os = "android", test))]
 #[derive(Clone, Debug, PartialEq, Eq)]

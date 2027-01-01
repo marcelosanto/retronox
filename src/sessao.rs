@@ -3,7 +3,7 @@
 use crate::{saf, sincronia, capas_locais, persistencia, util, audio};
 #[cfg(target_os = "android")]
 use crate::banco_android;
-use crate::ajustes::Ajustes;
+use crate::ajustes::{Ajustes, FiltroTextura};
 use capixaba_emu::{detect, make_system_arc, Input, Kind, System};
 use capixaba_frontend::cheats::CheatEntry;
 use capixaba_frontend::color::ColorLut;
@@ -36,6 +36,20 @@ pub(crate) struct RomInfo {
     pub(crate) saf: Option<RomSaf>,
 }
 
+pub(crate) type FbChave = (
+    usize,
+    usize,
+    FiltroTextura,
+    u8,
+    capixaba_frontend::color::UpscaleMode,
+    capixaba_frontend::color::ColorProfile,
+    u8,
+    u8,
+    u8,
+    u8,
+    bool,
+);
+
 pub(crate) struct Sessao {
     pub(crate) sys: Box<dyn System>,
     pub(crate) nome: String,
@@ -57,6 +71,9 @@ pub(crate) struct Sessao {
     pub(crate) ghost_prev: Vec<u32>,
     pub(crate) fb_scratch: Vec<u32>,
     pub(crate) upscale_scratch: Vec<u32>,
+    pub(crate) fb_pixels: Vec<egui::Color32>,
+    pub(crate) fb_sujo: bool,
+    pub(crate) fb_chave: Option<FbChave>,
     pub(crate) lut: Option<ColorLut>,
     pub(crate) lut_params: Option<capixaba_frontend::color::ColorParams>,
     pub(crate) filtro_textura: Option<egui::TextureHandle>,
@@ -114,9 +131,9 @@ pub(crate) fn abrir_sessao(rom: &RomInfo, cache_dir: &Path, cfg: &Ajustes) -> Re
     let rom_bytes = loaded.bytes;
     let mut sys = make_system_arc(rom_bytes.clone(), kind);
     // Vizinhos na pasta concedida (SAF): .sav, .cht e .cheats
-    // ao lado da ROM, numa listagem só.
+    // ao lado da ROM, numa listagem só (sem recursão).
     let vizinhos_saf: Vec<saf::ItemSaf> = match &rom.saf {
-        Some(saf_rom) => saf::listar(&saf_rom.tree_uri).unwrap_or_default(),
+        Some(saf_rom) => saf::listar_filhos(&saf_rom.tree_uri, &saf_rom.parent_doc_id).unwrap_or_default(),
         None => Vec::new(),
     };
     let ler_vizinho_saf = |nome: &str| -> Option<(String, Vec<u8>)> {
@@ -249,6 +266,9 @@ pub(crate) fn abrir_sessao(rom: &RomInfo, cache_dir: &Path, cfg: &Ajustes) -> Re
         ghost_prev: Vec::new(),
         fb_scratch: Vec::new(),
         upscale_scratch: Vec::new(),
+        fb_pixels: Vec::new(),
+        fb_sujo: true,
+        fb_chave: None,
         lut: None,
         lut_params: None,
         filtro_textura: None,
@@ -438,7 +458,7 @@ pub(crate) fn gravar_save_saf(s: &mut Sessao) {
     let dados = s.sys.save_ram().to_vec();
     let nome_sav = nome_com_extensao(&saf_rom.arquivo, "sav");
     // Estado atual da pasta (o .sav pode ter nascido nesta sessão).
-    let itens = match saf::listar(&saf_rom.tree_uri) {
+    let itens = match saf::listar_filhos(&saf_rom.tree_uri, &saf_rom.parent_doc_id) {
         Ok(itens) => itens,
         Err(e) => {
             s.aviso = format!("save não gravado: {e}");
