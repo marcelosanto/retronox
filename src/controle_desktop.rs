@@ -85,6 +85,10 @@ impl Controle {
         interno.nome.clone()
     }
 
+    pub fn conectado(&self) -> bool {
+        self.nome().is_some()
+    }
+
     fn travar(&self) -> std::sync::MutexGuard<'_, Interno> {
         self.interno
             .lock()

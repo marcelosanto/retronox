@@ -123,10 +123,10 @@ pub(crate) fn salvar_layouts(cache_dir: &Path, mapa: &HashMap<(bool, String), Pe
         }
     }
     let _ = std::fs::create_dir_all(cache_dir);
-    let tmp = cache_dir.join("layout-controles.txt.tmp");
-    if std::fs::write(&tmp, texto).is_ok() {
-        let _ = std::fs::rename(&tmp, cache_dir.join("layout-controles.txt"));
-    }
+    let _ = capixaba_frontend::write_atomic(
+        &cache_dir.join("layout-controles.txt"),
+        texto.as_bytes(),
+    );
 }
 
 impl App {
@@ -228,46 +228,50 @@ impl App {
     }
 
     pub(crate) fn ler_input(&mut self, ctx: &egui::Context, layout: &Layout) -> Input {
-        let mut pontos: Vec<Pos2> = self.toques.values().copied().collect();
-        ctx.input(|i| {
-            if i.pointer.primary_down() {
-                if let Some(pos) = i.pointer.interact_pos() {
-                    pontos.push(pos);
+        let mut input = if self.mostrar_touch() {
+            let mut pontos: Vec<Pos2> = self.toques.values().copied().collect();
+            ctx.input(|i| {
+                if i.pointer.primary_down() {
+                    if let Some(pos) = i.pointer.interact_pos() {
+                        pontos.push(pos);
+                    }
                 }
+            });
+            let dentro = |r: Rect| pontos.iter().any(|pos| r.contains(*pos));
+            // Analógico: vetor do dedo dentro do círculo vira
+            // direção (com diagonal e zona morta); setinhas usam
+            // os retângulos da cruz como antes.
+            let analogico = if self.cfg().direcional == TipoDirecional::Analogico {
+                vetor_analogico(&pontos, layout)
+            } else {
+                None
+            };
+            let (up, down, left, right) = match analogico {
+                Some(v) => (v.y < -0.35, v.y > 0.35, v.x < -0.35, v.x > 0.35),
+                None if self.cfg().direcional == TipoDirecional::Analogico => {
+                    (false, false, false, false)
+                }
+                None => (
+                    dentro(layout.cima),
+                    dentro(layout.baixo),
+                    dentro(layout.esquerda),
+                    dentro(layout.direita),
+                ),
+            };
+            Input {
+                a: dentro(layout.a),
+                b: dentro(layout.b),
+                l: dentro(layout.l),
+                r: dentro(layout.r),
+                start: dentro(layout.start),
+                select: dentro(layout.select),
+                up,
+                down,
+                left,
+                right,
             }
-        });
-        let dentro = |r: Rect| pontos.iter().any(|pos| r.contains(*pos));
-        // Analógico: vetor do dedo dentro do círculo vira
-        // direção (com diagonal e zona morta); setinhas usam
-        // os retângulos da cruz como antes.
-        let analogico = if self.cfg().direcional == TipoDirecional::Analogico {
-            vetor_analogico(&pontos, layout)
         } else {
-            None
-        };
-        let (up, down, left, right) = match analogico {
-            Some(v) => (v.y < -0.35, v.y > 0.35, v.x < -0.35, v.x > 0.35),
-            None if self.cfg().direcional == TipoDirecional::Analogico => {
-                (false, false, false, false)
-            }
-            None => (
-                dentro(layout.cima),
-                dentro(layout.baixo),
-                dentro(layout.esquerda),
-                dentro(layout.direita),
-            ),
-        };
-        let mut input = Input {
-            a: dentro(layout.a),
-            b: dentro(layout.b),
-            l: dentro(layout.l),
-            r: dentro(layout.r),
-            start: dentro(layout.start),
-            select: dentro(layout.select),
-            up,
-            down,
-            left,
-            right,
+            Input::default()
         };
         // Teclado remapeável (PC) + Shift=Select sempre.
         let teclas = self.teclas;
@@ -694,7 +698,8 @@ pub(crate) fn carregar_teclas(cache: &Path) -> [egui::Key; 10] {
 }
 pub(crate) fn salvar_teclas(cache: &Path, teclas: &[egui::Key; 10]) {
     let texto: Vec<String> = teclas.iter().map(|k| k.name().to_string()).collect();
-    let _ = std::fs::write(cache.join("teclas.txt"), texto.join("\n"));
+    let _ = std::fs::create_dir_all(cache);
+    let _ = capixaba_frontend::write_atomic(&cache.join("teclas.txt"), texto.join("\n").as_bytes());
 }
 
 pub(crate) fn desenhar_corpo(p: &egui::Painter, layout: &Layout, paisagem: bool, tela: Rect, moldura_tipo: Moldura) {

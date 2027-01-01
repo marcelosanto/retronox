@@ -79,17 +79,34 @@ public class MainActivity extends NativeActivity {
         gravarVoltar();
     }
 
+    /** Ao ir para segundo plano, sinaliza ao Rust para gravar o save. */
+    @Override
+    protected void onPause() {
+        super.onPause();
+        escreverSinal("pausa.txt", Long.toString(System.currentTimeMillis()));
+    }
+
     /** Avisa o Rust do voltar: filesDir/voltar.txt (timestamp). */
     private void gravarVoltar() {
+        escreverSinal("voltar.txt", Long.toString(System.currentTimeMillis()));
+    }
+
+    private void escreverSinal(String nome, String texto) {
         try {
-            File f = new File(getFilesDir(), "voltar.txt");
-            try (FileOutputStream out = new FileOutputStream(f)) {
-                out.write(Long.toString(System.currentTimeMillis())
-                        .getBytes(StandardCharsets.UTF_8));
+            File tmp = new File(getFilesDir(), nome + ".tmp");
+            File destino = new File(getFilesDir(), nome);
+            try (FileOutputStream out = new FileOutputStream(tmp)) {
+                out.write(texto.getBytes(StandardCharsets.UTF_8));
+                out.getFD().sync();
+            }
+            if (!tmp.renameTo(destino)) {
+                try (FileOutputStream out = new FileOutputStream(destino)) {
+                    out.write(texto.getBytes(StandardCharsets.UTF_8));
+                }
+                tmp.delete();
             }
         } catch (Exception ignored) {
-            // Sem o arquivo o Rust não vê o voltar; a Activity
-            // continua aberta (nunca fecha por descuido).
+            // Sem o arquivo o Rust ignora o sinal sem travar a Activity.
         }
     }
 
@@ -151,14 +168,7 @@ public class MainActivity extends NativeActivity {
     }
 
     private void escreverResultado(String texto) {
-        try {
-            File f = new File(getFilesDir(), "saf-pasta.txt");
-            try (FileOutputStream out = new FileOutputStream(f)) {
-                out.write(texto.getBytes(StandardCharsets.UTF_8));
-            }
-        } catch (Exception ignored) {
-            // Sem resultado gravado o Rust mantém a pasta anterior.
-        }
+        escreverSinal("saf-pasta.txt", texto);
     }
 
     /** Nome amigável da pasta concedida (pra UI, sem path cru). */

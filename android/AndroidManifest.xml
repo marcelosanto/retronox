@@ -23,7 +23,7 @@
             android:name="br.com.capixabaapps.retronox.MainActivity"
             android:exported="true"
             android:screenOrientation="sensor"
-            android:configChanges="orientation|keyboardHidden|screenSize|density">
+            android:configChanges="orientation|keyboardHidden|screenSize|smallestScreenSize|screenLayout|uiMode|density">
             <meta-data
                 android:name="android.app.lib_name"
                 android:value="capixaba_eframe_teste" />

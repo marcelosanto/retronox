@@ -4,7 +4,6 @@
 //! vem do objeto Activity, sem FindClass de thread nativa).
 //! Fora do Android tudo vira erro amigável: PC usa pasta comum.
 
-use std::path::PathBuf;
 
 /// Documento da árvore concedida (arquivo ou pasta).
 #[derive(Clone, Debug)]
@@ -351,24 +350,34 @@ mod imp {
 pub use imp::{abrir_seletor, registrar};
 pub use imp::{apagar, criar, escrever, fechar_app, ler, ler_limitado, listar, uri_documento, vibrar};
 
+#[cfg(any(target_os = "android", test))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ResultadoSaf {
+    Selecionada(String, String),
+    Cancelado,
+    Erro(String),
+}
+
 /// Resultado do seletor gravado pela MainActivity em
 /// filesDir/saf-pasta.txt: "URI\nNome" | "CANCELADO" | "ERRO\nmsg".
 /// Devolve e apaga o arquivo (consumo único).
-#[cfg(target_os = "android")]
-pub fn consumir_resultado(cache_dir: &std::path::Path) -> Option<Result<(String, String), String>> {
-    let caminho: PathBuf = cache_dir.join("saf-pasta.txt");
+#[cfg(any(target_os = "android", test))]
+pub fn consumir_resultado(cache_dir: &std::path::Path) -> Option<ResultadoSaf> {
+    let caminho = cache_dir.join("saf-pasta.txt");
     let texto = std::fs::read_to_string(&caminho).ok()?;
     let _ = std::fs::remove_file(&caminho);
     let mut linhas = texto.lines();
     match linhas.next()? {
-        "CANCELADO" => None,
-        "ERRO" => Some(Err(linhas
-            .next()
-            .unwrap_or("não consegui abrir o seletor de pasta")
-            .to_string())),
+        "CANCELADO" => Some(ResultadoSaf::Cancelado),
+        "ERRO" => Some(ResultadoSaf::Erro(
+            linhas
+                .next()
+                .unwrap_or("não consegui abrir o seletor de pasta")
+                .to_string(),
+        )),
         uri => {
             let nome = linhas.next().unwrap_or("Pasta de jogos").to_string();
-            Some(Ok((uri.to_string(), nome)))
+            Some(ResultadoSaf::Selecionada(uri.to_string(), nome))
         }
     }
 }
@@ -379,10 +388,56 @@ pub fn consumir_resultado(cache_dir: &std::path::Path) -> Option<Result<(String,
 /// (consumo único, igual consumir_resultado): quem decide o
 /// que o voltar faz é a UI, conforme a tela.
 pub fn consumir_voltar(cache_dir: &std::path::Path) -> bool {
-    let caminho: PathBuf = cache_dir.join("voltar.txt");
-    if std::fs::read_to_string(&caminho).is_err() {
+    consumir_sinal(&cache_dir.join("voltar.txt"))
+}
+
+/// Pausa do Android gravada pela MainActivity em
+/// filesDir/pausa.txt (onPause). Consumo único para descarregar
+/// o save e pausar áudio quando o app vai para segundo plano.
+pub fn consumir_pausa(cache_dir: &std::path::Path) -> bool {
+    consumir_sinal(&cache_dir.join("pausa.txt"))
+}
+
+fn consumir_sinal(caminho: &std::path::Path) -> bool {
+    if std::fs::read_to_string(caminho).is_err() {
         return false;
     }
-    let _ = std::fs::remove_file(&caminho);
+    let _ = std::fs::remove_file(caminho);
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn saf_resultado_diferencia_cancelado_erro_e_selecao() {
+        let dir = std::env::temp_dir().join(format!("nox-saf-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        assert_eq!(consumir_resultado(&dir), None);
+
+        std::fs::write(dir.join("saf-pasta.txt"), "CANCELADO").unwrap();
+        assert_eq!(consumir_resultado(&dir), Some(ResultadoSaf::Cancelado));
+        assert_eq!(consumir_resultado(&dir), None);
+
+        std::fs::write(dir.join("saf-pasta.txt"), "ERRO\nfalha teste").unwrap();
+        assert_eq!(
+            consumir_resultado(&dir),
+            Some(ResultadoSaf::Erro("falha teste".into()))
+        );
+
+        std::fs::write(dir.join("saf-pasta.txt"), "content://tree/1\nGBA").unwrap();
+        assert_eq!(
+            consumir_resultado(&dir),
+            Some(ResultadoSaf::Selecionada("content://tree/1".into(), "GBA".into()))
+        );
+
+        std::fs::write(dir.join("pausa.txt"), "123").unwrap();
+        assert!(consumir_pausa(&dir));
+        assert!(!consumir_pausa(&dir));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

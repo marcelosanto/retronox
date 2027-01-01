@@ -13,8 +13,9 @@ impl App {
     pub(crate) fn tela_jogo(&mut self, ui: &mut egui::Ui, area: Rect) {
         let paisagem = area.width() > area.height();
         let sistema = self.sessao.as_ref().map(|s| s.sistema).unwrap_or("GBA");
+        let touch_ativo = self.mostrar_touch();
         // Layout padrão + overrides do perfil (orientação+sistema).
-        let mut layout = if cfg!(target_os = "android") {
+        let mut layout = if touch_ativo || self.editando {
             Layout::calcular(area, paisagem)
         } else {
             Layout::calcular_desktop(area)
@@ -450,7 +451,7 @@ impl App {
             None
         };
         if cfg.crt > 0 { desenhar_crt(&p, tela, cfg.crt); }
-        if cfg!(target_os = "android") || self.editando {
+        if touch_ativo || self.editando {
             desenhar_controles(&p, &layout, &input, &cfg, analogico);
         }
         match self.painel_jogo {

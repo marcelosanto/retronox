@@ -63,23 +63,35 @@ pub fn escrever_png(caminho: &Path, largura: usize, altura: usize, pixels: &[u32
     if let Some(pai) = caminho.parent() {
         let _ = std::fs::create_dir_all(pai);
     }
-    let arquivo = match std::fs::File::create(caminho) {
-        Ok(f) => f,
-        Err(_) => return false,
+    let tmp = caminho.with_extension("png.tmp");
+    let ok = {
+        let arquivo = match std::fs::File::create(&tmp) {
+            Ok(f) => f,
+            Err(_) => return false,
+        };
+        let mut encoder = png::Encoder::new(
+            std::io::BufWriter::new(arquivo),
+            largura as u32,
+            altura as u32,
+        );
+        encoder.set_color(png::ColorType::Rgb);
+        encoder.set_depth(png::BitDepth::Eight);
+        let Ok(mut writer) = encoder.write_header() else {
+            let _ = std::fs::remove_file(&tmp);
+            return false;
+        };
+        let mut rgb = Vec::with_capacity(largura * altura * 3);
+        for &px in &pixels[..largura * altura] {
+            rgb.extend_from_slice(&[(px >> 16) as u8, (px >> 8) as u8, px as u8]);
+        }
+        writer.write_image_data(&rgb).is_ok()
     };
-    let mut encoder = png::Encoder::new(
-        std::io::BufWriter::new(arquivo),
-        largura as u32,
-        altura as u32,
-    );
-    encoder.set_color(png::ColorType::Rgb);
-    encoder.set_depth(png::BitDepth::Eight);
-    let Ok(mut writer) = encoder.write_header() else { return false };
-    let mut rgb = Vec::with_capacity(largura * altura * 3);
-    for &px in &pixels[..largura * altura] {
-        rgb.extend_from_slice(&[(px >> 16) as u8, (px >> 8) as u8, px as u8]);
+    if ok && std::fs::rename(&tmp, caminho).is_ok() {
+        true
+    } else {
+        let _ = std::fs::remove_file(&tmp);
+        false
     }
-    writer.write_image_data(&rgb).is_ok()
 }
 
 

@@ -140,6 +140,7 @@ pub struct App {
     pub(crate) busca_capa: Option<BuscaCapa>,
     pub(crate) sessao: Option<Sessao>,
     pub(crate) toques: HashMap<u64, Pos2>,
+    pub(crate) forcar_touch: bool,
     pub(crate) layouts: HashMap<(bool, String), Perfil>,
     pub(crate) editando: bool,
     pub(crate) painel_jogo: Option<PainelJogo>,
@@ -188,8 +189,9 @@ impl App {
     pub fn novo(roms_dir: PathBuf, cache_dir: PathBuf) -> Self {
         let _ = std::fs::create_dir_all(&roms_dir);
         let _ = std::fs::create_dir_all(&cache_dir);
-        // Voltar de sessão anterior não pode disparar ao abrir.
+        // Voltar/pausa de sessão anterior não podem disparar ao abrir.
         let _ = saf::consumir_voltar(&cache_dir);
+        let _ = saf::consumir_pausa(&cache_dir);
         let layouts = carregar_layouts(&cache_dir);
         let favoritos: HashSet<String> =
             std::fs::read_to_string(cache_dir.join("favoritos.txt"))
@@ -256,6 +258,7 @@ impl App {
             busca_capa: None,
             sessao: None,
             toques: HashMap::new(),
+            forcar_touch: false,
             layouts,
             editando: false,
             painel_jogo: None,
@@ -291,6 +294,25 @@ impl App {
         };
         app.recarregar();
         app
+    }
+
+    pub fn com_touch(mut self, ativo: bool) -> Self {
+        self.forcar_touch = ativo;
+        self
+    }
+
+    /// Toque aparece só no Android (ou com `--touch`) e some quando
+    /// há controle físico conectado.
+    pub(crate) fn mostrar_touch(&self) -> bool {
+        let base = cfg!(target_os = "android") || self.forcar_touch;
+        if !base {
+            return false;
+        }
+        #[cfg(not(target_os = "android"))]
+        if self.controle.conectado() {
+            return false;
+        }
+        true
     }
 
     pub(crate) fn recarregar(&mut self) {
@@ -405,21 +427,23 @@ impl App {
         };
         self.aguardando_saf = false;
         match resultado {
-            Ok((uri, nome)) => {
-                let _ = std::fs::write(
-                    self.cache_dir.join("pasta-saf.txt"),
-                    format!("{uri}\n{nome}"),
+            saf::ResultadoSaf::Selecionada(uri, nome) => {
+                let _ = capixaba_frontend::write_atomic(
+                    &self.cache_dir.join("pasta-saf.txt"),
+                    format!("{uri}\n{nome}").as_bytes(),
                 );
                 self.pasta_saf = Some((uri, nome));
                 self.texturas_capa.clear();
                 self.capas_falhas.clear();
                 self.capas_sem.clear();
                 self.capas_pedidas.clear();
+                self.busca.clear();
                 self.escolhendo_pasta = false;
                 self.mensagem.clear();
                 self.recarregar();
             }
-            Err(e) => self.mensagem = e,
+            saf::ResultadoSaf::Cancelado => {}
+            saf::ResultadoSaf::Erro(e) => self.mensagem = e,
         }
     }
 
@@ -536,7 +560,10 @@ impl App {
             .map(|(ts, c)| format!("{ts}|{c}\n"))
             .collect();
         let _ = std::fs::create_dir_all(&self.cache_dir);
-        let _ = std::fs::write(self.cache_dir.join("recentes.txt"), texto);
+        let _ = capixaba_frontend::write_atomic(
+            &self.cache_dir.join("recentes.txt"),
+            texto.as_bytes(),
+        );
     }
 
     pub(crate) fn alternar_favorito(&mut self, rom: &RomInfo) {
@@ -548,7 +575,10 @@ impl App {
         lista.sort();
         let texto: String = lista.iter().map(|c| format!("{c}\n")).collect();
         let _ = std::fs::create_dir_all(&self.cache_dir);
-        let _ = std::fs::write(self.cache_dir.join("favoritos.txt"), texto);
+        let _ = capixaba_frontend::write_atomic(
+            &self.cache_dir.join("favoritos.txt"),
+            texto.as_bytes(),
+        );
     }
 
     pub(crate) fn ultimo_jogado(&self) -> Option<(RomInfo, u64)> {
@@ -843,7 +873,7 @@ impl App {
                     if let Some(pai) = caminho.parent() {
                         let _ = std::fs::create_dir_all(pai);
                     }
-                    let _ = std::fs::write(&caminho, nomes.join("\n"));
+                    let _ = capixaba_frontend::write_atomic(&caminho, nomes.join("\n").as_bytes());
                 }
             }
         }
@@ -870,7 +900,7 @@ impl App {
                 let ok = match &s.saf {
                     None => {
                         let backup = s.rom_path.with_extension("sav.antes-cheat");
-                        std::fs::write(&backup, &bytes).is_ok()
+                        capixaba_frontend::write_atomic(&backup, &bytes).is_ok()
                     }
                     Some(saf_rom) => {
                         let nome = nome_com_extensao(&saf_rom.arquivo, "sav.antes-cheat");
@@ -955,7 +985,7 @@ impl App {
                     texto.push('\n');
                 }
                 texto.push_str(&linha);
-                let _ = std::fs::write(&caminho, texto);
+                let _ = capixaba_frontend::write_atomic(&caminho, texto.as_bytes());
             }
             Some(_) => {
                 let caminho = self
@@ -970,7 +1000,7 @@ impl App {
                     texto.push('\n');
                 }
                 texto.push_str(&linha);
-                let _ = std::fs::write(&caminho, texto);
+                let _ = capixaba_frontend::write_atomic(&caminho, texto.as_bytes());
             }
         }
         self.persistir_cheats_ligados();
@@ -1160,6 +1190,14 @@ impl App {
             }
         }
         self.processar_voltar_android();
+        if saf::consumir_pausa(&self.cache_dir) {
+            if let Some(s) = self.sessao.as_mut() {
+                gravar_save(s, true);
+                s.audio = None;
+                s.ultimo = Instant::now();
+                s.acumulado = Duration::ZERO;
+            }
+        }
         #[cfg(target_os = "android")]
         self.verificar_resultado_saf();
         #[cfg(not(target_os = "android"))]
@@ -1521,6 +1559,16 @@ mod tests {
         std::fs::write(cache.join("voltar.txt"), "456").unwrap();
         assert!(saf::consumir_voltar(&cache));
         assert!(!saf::consumir_voltar(&cache), "consumo único");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(not(target_os = "android"))]
+    #[test]
+    fn touch_respeita_flag_e_controle() {
+        let (app, base, _) = app_teste("touch");
+        assert!(!app.mostrar_touch());
+        let app = app.com_touch(true);
+        assert_eq!(app.mostrar_touch(), !app.controle.conectado());
         let _ = std::fs::remove_dir_all(&base);
     }
 }

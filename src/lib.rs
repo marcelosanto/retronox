@@ -74,6 +74,10 @@ fn pastas_desktop() -> (PathBuf, PathBuf) {
 }
 
 pub fn rodar() -> eframe::Result {
+    rodar_com_touch(false)
+}
+
+pub fn rodar_com_touch(forcar_touch: bool) -> eframe::Result {
     let (roms, cache) = pastas_desktop();
     let opcoes = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -87,7 +91,7 @@ pub fn rodar() -> eframe::Result {
     eframe::run_native(
         "capixaba-eframe",
         opcoes,
-        Box::new(move |_cc| Ok(Box::new(App::novo(roms, cache)))),
+        Box::new(move |_cc| Ok(Box::new(App::novo(roms, cache).com_touch(forcar_touch)))),
     )
 }
 
